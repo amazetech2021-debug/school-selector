@@ -1138,14 +1138,14 @@ a.dtv-link:hover{text-decoration:underline;}
   <div class="mp-body">
     <div class="mp-side" id="mp-side">
       <div class="mp-ctrl">
-        <input id="mp-q" type="search" placeholder="搜索学校名、城市、州…" oninput="mpRender()">
+        <input id="mp-q" type="search" placeholder="搜索学校名、城市、州…" oninput="mpSearch()">
         <div class="mp-lbl">地理区域</div>
         <div class="mp-chips" id="mp-reg"></div>
         <div class="mp-lbl">GE 评级</div>
         <div class="mp-chips" id="mp-ge"></div>
-        <select id="mp-state" onchange="mpRender()"><option value="">所在州（全部）</option></select>
+        <select id="mp-state" onchange="mpRender(true)"><option value="">所在州（全部）</option></select>
         <div class="mp-row">
-          <label><input type="checkbox" id="mp-sync" onchange="mpRender()"> 只看主页面筛选结果</label>
+          <label><input type="checkbox" id="mp-sync" onchange="mpRender(true)"> 只看主页面筛选结果</label>
           <button class="mp-lstbtn" onclick="document.getElementById('mp-side').classList.toggle('list')">列表</button>
           <button onclick="mpReset()">重置</button>
         </div>
@@ -2883,7 +2883,9 @@ function mpChips(){
   const ges=['Tier 1','Tier 2','Tier 3','Tier 4','未评级'].filter(g=>mpItems.some(i=>i.ge===g));
   document.getElementById('mp-ge').innerHTML=ges.map(g=>`<span class="mp-chip${mpSelGe.has(g)?' on':''}" onclick="mpTog('ge','${g}')">${g}</span>`).join('');
 }
-function mpTog(t,k){ const S=t==='reg'?mpSelReg:mpSelGe; S.has(k)?S.delete(k):S.add(k); mpChips(); mpRender(); }
+function mpTog(t,k){ const S=t==='reg'?mpSelReg:mpSelGe; S.has(k)?S.delete(k):S.add(k); mpChips(); mpRender(true); }
+let mpSearchT=null;
+function mpSearch(){ clearTimeout(mpSearchT); mpSearchT=setTimeout(()=>mpRender(true),300); }
 function mpReset(){ mpSelReg.clear(); mpSelGe.clear(); document.getElementById('mp-q').value=''; document.getElementById('mp-state').value=''; document.getElementById('mp-sync').checked=false; mpChips(); mpRender(true); }
 function mpFiltered(){
   const q=document.getElementById('mp-q').value.trim().toLowerCase();
@@ -2929,7 +2931,7 @@ function mpFit(){
   if(!pts.length) return;
   const main48=pts.filter(p=>p.lat>24&&p.lat<50&&p.lng>-126); // 默认聚焦美国本土，夏威夷/阿拉斯加单独筛选时再显示
   if(main48.length) pts=main48;
-  if(pts.length===1){ mpMap.setView(pts[0],9); return; }
+  if(pts.length===1){ mpMap.setView(pts[0],11); const only=Object.values(mpMarkers)[0]; if(only) setTimeout(()=>only.openPopup(),300); return; }
   mpMap.fitBounds(L.latLngBounds(pts).pad(0.08),{maxZoom:9});
 }
 function mpActive(idx,fly){
@@ -2947,10 +2949,12 @@ async function openMapPage(){
   const sel=document.getElementById('mp-state');
   [...new Set(mpItems.map(i=>i.st))].filter(Boolean).sort().forEach(st=>{const o=document.createElement('option');o.value=st;o.textContent=st+'（'+mpItems.filter(i=>i.st===st).length+'所）';sel.appendChild(o);});
   mpMap=L.map('mp-leaflet',{zoomControl:true,minZoom:3,maxZoom:15,worldCopyJump:true}).setView([39.5,-96],4);
-  L.geoJSON(US_STATES_GEO,{style:{color:'#9fb2c1',weight:1,fillColor:'#f7f5ef',fillOpacity:1},interactive:false}).addTo(mpMap);
+  const stLayer=L.geoJSON(US_STATES_GEO,{style:{color:'#9fb2c1',weight:1,fillColor:'#f7f5ef',fillOpacity:1},interactive:false}).addTo(mpMap);
   if(MAP_TILES_ENABLED){
     const tl=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',{maxZoom:15,attribution:'Tiles © Esri',opacity:.9});
-    let errs=0; tl.on('tileerror',()=>{ if(++errs>6){ mpMap.removeLayer(tl); } });
+    let errs=0, ok=false; tl.on('tileerror',()=>{ if(!ok&&++errs>6){ mpMap.removeLayer(tl); } });
+    // 街道底图能加载时，州界只留轮廓线，不再遮住城市、道路等细节
+    tl.on('tileload',()=>{ if(!ok){ ok=true; stLayer.setStyle({fillOpacity:0,color:'#5b6b7a',weight:1.2,opacity:.6}); } });
     tl.addTo(mpMap);
   }
   mpLayer=L.layerGroup().addTo(mpMap);
