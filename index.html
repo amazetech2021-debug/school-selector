@@ -887,6 +887,13 @@ a.dtv-link:hover{text-decoration:underline;}
 .stbl .tsel.on{background:var(--gold);border-color:var(--gold);color:var(--ink);}
 .tbl-tip{font-size:.7rem;color:#999;margin:6px 2px 0;}
 @media(max-width:768px){.tbl-wrap{max-height:calc(100vh - 150px);}.stbl .c-name{min-width:130px;max-width:150px;}.stbl .cv{max-width:200px;}}
+.ef-order{max-height:240px;overflow-y:auto;border:1px solid #eee;border-radius:8px;padding:4px;}
+.ef-or{display:flex;align-items:center;gap:6px;padding:3px 4px;border-bottom:1px solid #f3f0e8;font-size:.8rem;}
+.ef-or:last-child{border-bottom:none;}
+.ef-on{width:22px;color:#aaa;font-size:.7rem;text-align:right;flex:none;}
+.ef-ol{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.ef-or button{flex:none;width:34px;height:30px;border:1px solid #ddd;background:#fafafa;border-radius:6px;cursor:pointer;font-size:.85rem;}
+.ef-or button:disabled{opacity:.3;cursor:default;}
 </style>
 </head>
 <body>
@@ -1076,6 +1083,7 @@ a.dtv-link:hover{text-decoration:underline;}
       <button onclick="efAll(false)">全不选</button>
     </div>
     <div class="ef-body">
+      <div class="ef-sec">列顺序（点 ↑ ↓ 调整，表格和导出都按这个顺序）</div><div class="ef-order" id="ef-order"></div>
       <div class="ef-sec">默认字段（取消勾选可去掉）</div><div class="ef-grid" id="ef-def"></div>
       <div class="ef-sec">其他字段（勾选后追加到表格末尾）</div><div class="ef-grid" id="ef-ext"></div>
     </div>
@@ -2327,7 +2335,7 @@ function renderMsList(type, suffix, query){
   listEl.innerHTML=filtered.map(v=>{
     const isSel=selected.includes(v);
     const label=cfg.labelFn(v);
-    return`<div class="ms-item${isSel?' selected':''}" onclick="toggleMsItem('${type}','${v.replace(/'/g,"\\'")}')">
+    return`<div class="ms-item${isSel?' selected':''}" onclick="toggleMsItem('${type}','${v.replace(/'/g,"\\'")}',event)">
       <div class="ms-checkbox">${isSel?'✓':''}</div>
       <span>${label}</span>
     </div>`;
@@ -2335,7 +2343,8 @@ function renderMsList(type, suffix, query){
   if(countEl) countEl.textContent=filtered.length?`共${filtered.length}项`:'';
 }
 
-function toggleMsItem(type, val){
+function toggleMsItem(type, val, ev){
+  if(ev) ev.stopPropagation(); // 选一所后保持下拉展开，可连续多选
   const key=MS_CONFIG[type].filterKey;
   const arr=filters[key];
   const idx=arr.indexOf(val);
@@ -2370,7 +2379,8 @@ function updateMsUI(type){
   const selected=filters[key];
   const cfg=MS_CONFIG[type];
   ['desk','mob'].forEach(suffix=>{
-    renderMsList(type,suffix,'');
+    const qEl=document.querySelector(`#ms-${type}-drop-${suffix} input`);
+    renderMsList(type,suffix,qEl?qEl.value:''); // 保留正在输入的搜索词
     const textEl=document.getElementById(`ms-${type}-text-${suffix}`);
     const badgeEl=document.getElementById(`ms-${type}-badge-${suffix}`);
     if(!textEl)return;
@@ -2398,6 +2408,7 @@ function clearMs(type){
 
 // Close dropdowns when clicking outside
 document.addEventListener('click',e=>{
+  if(!e.target.isConnected) return; // 点击的选项刚被重新渲染，不算点在外面
   if(!e.target.closest('.ms-wrap')){
     document.querySelectorAll('.ms-dropdown.open').forEach(el=>el.classList.remove('open'));
     document.querySelectorAll('.ms-trigger.open').forEach(el=>el.classList.remove('open'));
@@ -2757,10 +2768,7 @@ function setView(v){
   render();
 }
 function tableCols(){
-  const exSel=loadExportFields();
-  const base=EXPORT_FIELD_MAP.map((f,i)=>({h:EXPORT_BASE_HEADERS[i],f})).filter(c=>!exSel||exSel.has(c.f));
-  const extra=exSel?Object.keys(SCHOOLS[0]||{}).filter(k=>k!=='data_id'&&!EXPORT_FIELD_MAP.includes(k)&&exSel.has(k)).map(k=>({h:exportLabel(k),f:k})):[];
-  return base.concat(extra).filter(c=>c.f!=='学校名称(School Name）'&&c.f!=='学校名称(中文）');
+  return orderedFieldCols().filter(c=>c.f!=='学校名称(School Name）'&&c.f!=='学校名称(中文）');
 }
 function tblVal(s,f){
   let v=(s[f]==null?'':String(s[f])).replace(/\r\n?/g,'\n').trim();
@@ -2942,9 +2950,17 @@ function buildXlsx(allRows, headers, wrapCols) {
 const EXPORT_BASE_HEADERS=['GE评级','州 State','学校名称（英文）','学校名称（中文）','临近城市','亮点总结','托福最低','新版托福要求','Duolingo','SSAT','面试方式','申请表格','申请费','申请截止日期','录取结果发布时间','类型','宗教','开设年级','全校学生数量','建校年份','是否开设PG','最高毕业年龄','国际生开放年级','住校学生比例','国际学生比例','中国学生数量/比例','师生比例','学制','12年级申请','SAT均分','AP/IB/CC数量','ESL','年费预估','费用说明','住宿安排','走读Homestay安排','是否直飞','官网','FS排名','NICHE排名'];
 const EXPORT_FIELD_MAP=['GE评级','州 State','学校名称(School Name）','学校名称(中文）','临近城市(Nearby City)','亮点总结（Highlights）','TOEFL Mini. （以9年级为标准）','新版托福要求','Duolingo','SSAT','Interview','App. Form','App. Fee','APP. DDL','申请材料齐全后录取结果发布时间','类型 Type','宗教 Religion','开设年级 Grades','全校学生数量 Student Body','建校时间 Found Year','是否开设PG year','最高毕业年龄(Age limit)','国际生年级Grades open for International students','住校学生数量 Boarding %','国际学生数量 International student %','中国学生数量Chinese Student %','师生比例 Teacher : Student','学制','12年级申请者(12th grade applicant)','SAT均分','#AP/#IB/#CC','ESL语言支持','费用预估（含学费+食宿）','费用说明（包括学费、住宿、三餐）Tuition and Fees','住宿安排 Dorm','走读Homestay 安排 (如果学校允许走读）','是否可以直飞','参考官网 Website','2027 FS排名','2027 NICHE排名'];
 const EXPORT_LS='ge_export_fields';
-function loadExportFields(){
-  try{ const a=JSON.parse(localStorage.getItem(EXPORT_LS)||'null'); if(Array.isArray(a)) return new Set(a); }catch(e){}
+function loadExportFieldsArr(){
+  try{ const a=JSON.parse(localStorage.getItem(EXPORT_LS)||'null'); if(Array.isArray(a)) return a; }catch(e){}
   return null; // null = 默认
+}
+function loadExportFields(){ const a=loadExportFieldsArr(); return a?new Set(a):null; }
+function fieldHeader(k){ const i=EXPORT_FIELD_MAP.indexOf(k); return i>=0?EXPORT_BASE_HEADERS[i]:exportLabel(k); }
+// 按用户保存的顺序返回列（未自定义时为默认 40 列）
+function orderedFieldCols(){
+  const keys=Object.keys(SCHOOLS[0]||{});
+  const arr=(loadExportFieldsArr()||EXPORT_FIELD_MAP).filter(k=>k!=='data_id'&&keys.includes(k));
+  return arr.map(k=>({h:fieldHeader(k),f:k,extra:!EXPORT_FIELD_MAP.includes(k)}));
 }
 function exportLabel(k){ return k.replace(/\s*[（(].*$/,'').replace(/[：:]$/,'').trim()||k; }
 let efSel=new Set();
@@ -2967,9 +2983,20 @@ function efRender(){
   const ext=all.filter(k=>!EXPORT_FIELD_MAP.includes(k)).map(k=>item(k,exportLabel(k))).join('');
   document.getElementById('ef-def').innerHTML=def||'<div class="ef-empty">无匹配</div>';
   document.getElementById('ef-ext').innerHTML=ext||'<div class="ef-empty">无匹配</div>';
-  efCount();
+  efCount(); efRenderOrder();
 }
-function efToggle(k,on){ if(on) efSel.add(k); else efSel.delete(k); efCount(); }
+function efToggle(k,on){ if(on) efSel.add(k); else efSel.delete(k); efCount(); efRenderOrder(); }
+function efRenderOrder(){
+  const el=document.getElementById('ef-order'); if(!el) return;
+  const a=[...efSel];
+  el.innerHTML=a.map((k,i)=>`<div class="ef-or"><span class="ef-on">${i+1}</span><span class="ef-ol">${escHtmlBP(fieldHeader(k))}</span><button ${i?'':'disabled'} onclick="efMove(${i},-1)" aria-label="上移">↑</button><button ${i<a.length-1?'':'disabled'} onclick="efMove(${i},1)" aria-label="下移">↓</button><button onclick="efMove(${i},-99)" aria-label="移到最前" title="移到最前">⤒</button></div>`).join('')||'<div class="ef-empty">还没有选择字段</div>';
+}
+function efMove(i,d){
+  const a=[...efSel]; const [k]=a.splice(i,1);
+  const j=d===-99?0:Math.max(0,Math.min(a.length,i+d));
+  a.splice(j,0,k); efSel=new Set(a); efRenderOrder();
+  const rows=document.querySelectorAll('#ef-order .ef-or'); if(rows[j]) rows[j].scrollIntoView({block:'nearest'});
+}
 function efCount(){ document.getElementById('ef-count').textContent=efSel.size; }
 function efReset(){ efSel=new Set(EXPORT_FIELD_MAP); efRender(); }
 function efAll(on){
@@ -2978,7 +3005,8 @@ function efAll(on){
 }
 function efSave(){
   if(!efSel.size){ alert('请至少选择一个字段'); return; }
-  const isDefault=efSel.size===EXPORT_FIELD_MAP.length&&EXPORT_FIELD_MAP.every(k=>efSel.has(k));
+  const cur=[...efSel];
+  const isDefault=cur.length===EXPORT_FIELD_MAP.length&&EXPORT_FIELD_MAP.every((k,i)=>cur[i]===k);
   try{ if(isDefault) localStorage.removeItem(EXPORT_LS); else localStorage.setItem(EXPORT_LS,JSON.stringify([...efSel])); }catch(e){}
   closeExportFields();
   const b=document.getElementById('ef-open-btn'); if(b) b.textContent='⚙ 字段'+(isDefault?'':'（自定义）');
@@ -3016,10 +3044,8 @@ function generateFilterReport(schools,fileLabel){
   const WRAP_COLS = new Set([4, 31]); // 对应 FIELD_MAP 中的列索引
   const cleanWrap=v=>(v||'').toString().replace(/\r\n/g,'\n').replace(/\r/g,'\n').trim();
   // 用户选择的导出字段（默认字段可取消，其他字段可追加）
-  const exSel=loadExportFields();
-  const baseCols=FIELD_MAP.map((f,i)=>({h:HEADERS[i],f,extra:false})).filter(c=>!exSel||exSel.has(c.f));
-  const extraCols=exSel?Object.keys(SCHOOLS[0]||{}).filter(k=>!FIELD_MAP.includes(k)&&exSel.has(k)).map(k=>({h:exportLabel(k),f:k,extra:true})):[];
-  const cols=baseCols.concat(extraCols);
+  const cols=orderedFieldCols();
+  WRAP_COLS.clear(); cols.forEach((c,i)=>{ if(c.extra||WRAP_FIELDS.has(c.f)) WRAP_COLS.add(i); });
   if(!cols.length){ alert('请至少选择一个导出字段'); return; }
   const rows=schools.map(s=>{
     const vals=cols.map(({f:field,extra})=>{
