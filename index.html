@@ -940,7 +940,7 @@ a.dtv-link:hover{text-decoration:underline;}
 @media(max-width:768px){
   .mp-top{padding:8px 10px;gap:8px;}
   .mp-top h2{font-size:.95rem;}
-  .mp-body{flex-direction:column;}
+  .mp-body{flex-direction:column;overflow-y:auto;}
   .mp-side{width:auto;border-right:none;border-bottom:1px solid #e3ddcf;max-height:none;flex:none;}
   .mp-ctrl{padding:8px 10px;gap:6px;}
   .mp-list{display:none;max-height:42vh;}
@@ -949,6 +949,13 @@ a.dtv-link:hover{text-decoration:underline;}
   .mp-map{flex:1;min-height:300px;}
   .map-open{margin-right:8px;padding:6px 10px;font-size:.74rem;}
 }
+.mp-near{background:#faf6ea;border:1px solid #ecdfb8;border-radius:8px;padding:8px;display:flex;flex-direction:column;gap:6px;}
+.mp-nrow{display:flex;gap:6px;}
+.mp-nrow select{flex:1 1 0;min-width:0;}
+.mp-go{flex:none;padding:0 16px;min-height:38px;border:none;border-radius:7px;background:var(--ink);color:var(--gold);font-weight:600;cursor:pointer;}
+.mp-nmsg{font-size:.72rem;color:#7a6a3e;line-height:1.5;}
+.mp-nmsg button{border:none;background:none;color:#2d7a6a;cursor:pointer;font-size:.72rem;padding:0 0 0 4px;}
+.mp-dist{display:block;font-size:.74rem;color:#2d7a6a;font-weight:600;margin-top:2px;}
 </style>
 </head>
 <body>
@@ -1138,6 +1145,16 @@ a.dtv-link:hover{text-decoration:underline;}
   <div class="mp-body">
     <div class="mp-side" id="mp-side">
       <div class="mp-ctrl">
+        <div class="mp-near">
+          <div class="mp-lbl" style="margin:0">📍 查周边学校（按驾车路程）</div>
+          <input id="mp-addr" type="search" placeholder="输入地址、城市或学校名，如 Boston / 5430 Torrance Blvd" onkeydown="if(event.key==='Enter')mpNear()">
+          <div class="mp-nrow">
+            <select id="mp-air" onchange="if(this.value){document.getElementById('mp-addr').value=this.value;mpNear();}"><option value="">或选常用机场…</option></select>
+            <select id="mp-hr"><option value="1">1 小时内</option><option value="2">2 小时内</option><option value="3" selected>3 小时内</option><option value="4">4 小时内</option><option value="6">6 小时内</option></select>
+            <button class="mp-go" onclick="mpNear()">查询</button>
+          </div>
+          <div class="mp-nmsg" id="mp-nmsg"></div>
+        </div>
         <input id="mp-q" type="search" placeholder="搜索学校名、城市、州…" oninput="mpSearch()">
         <div class="mp-lbl">地理区域</div>
         <div class="mp-chips" id="mp-reg"></div>
@@ -2863,6 +2880,7 @@ function mpRegion(s){
 }
 function mpTier(s){ const g=T(s,'GE评级'); const m=g.match(/Tier\s*(\d)/i); return m?'Tier '+m[1]:'未评级'; }
 function mpColor(reg){ return (MP_REGIONS.find(x=>x.k===reg)||MP_REGIONS[MP_REGIONS.length-1]).c; }
+let mpOrigin=null, mpNearRes=null, mpOriginMk=null;
 let mpMap=null, mpLayer=null, mpMarkers={}, mpSelReg=new Set(), mpSelGe=new Set(), mpItems=[];
 function mpLoadLeaflet(){
   if(window.L) return Promise.resolve();
@@ -2886,7 +2904,7 @@ function mpChips(){
 function mpTog(t,k){ const S=t==='reg'?mpSelReg:mpSelGe; S.has(k)?S.delete(k):S.add(k); mpChips(); mpRender(true); }
 let mpSearchT=null;
 function mpSearch(){ clearTimeout(mpSearchT); mpSearchT=setTimeout(()=>mpRender(true),300); }
-function mpReset(){ mpSelReg.clear(); mpSelGe.clear(); document.getElementById('mp-q').value=''; document.getElementById('mp-state').value=''; document.getElementById('mp-sync').checked=false; mpChips(); mpRender(true); }
+function mpReset(){ mpClearNear(true); mpSelReg.clear(); mpSelGe.clear(); document.getElementById('mp-q').value=''; document.getElementById('mp-state').value=''; document.getElementById('mp-sync').checked=false; mpChips(); mpRender(true); }
 function mpFiltered(){
   const q=document.getElementById('mp-q').value.trim().toLowerCase();
   const st=document.getElementById('mp-state').value;
@@ -2897,6 +2915,7 @@ function mpFiltered(){
     if(mpSelGe.size&&!mpSelGe.has(i.ge))return false;
     if(st&&i.st!==st)return false;
     if(main&&!main.has(i.s))return false;
+    if(mpNearRes&&!mpNearRes[i.idx])return false;
     if(q){const t=[T(i.s,'学校名称(School Name）'),T(i.s,'学校名称(中文）'),T(i.s,'城市'),T(i.s,'州 State'),T(i.s,'临近城市(Nearby City)'),T(i.s,'学校地址')].join(' ').toLowerCase(); if(!t.includes(q)&&!nameFuzzy(q,i.s))return false;}
     return true;
   });
@@ -2904,7 +2923,8 @@ function mpFiltered(){
 function mpPopup(i){
   const s=i.s, esc=escHtmlBP;
   const fee=T(s,'费用预估（含学费+食宿）'); const feeTxt=fee&&!isNaN(parseFloat(fee))?'$'+(parseFloat(fee)/10000).toFixed(1)+'万/年':fee;
-  const kv=[['州 / 城市',[T(s,'州 State'),T(s,'城市')].filter(Boolean).join(' · ')],['区域',i.reg],['GE 评级',T(s,'GE评级')],['年费',feeTxt],['临近城市',T(s,'临近城市(Nearby City)')],['地址',T(s,'学校地址')]].filter(x=>x[1]);
+  const d=mpNearRes&&mpNearRes[i.idx];
+  const kv=[...(d?[['路程',`${d.time} · ${d.dist}${d.est?'（估算）':''}`]]:[]),['州 / 城市',[T(s,'州 State'),T(s,'城市')].filter(Boolean).join(' · ')],['区域',i.reg],['GE 评级',T(s,'GE评级')],['年费',feeTxt],['临近城市',T(s,'临近城市(Nearby City)')],['地址',T(s,'学校地址')]].filter(x=>x[1]);
   return `<div class="mp-pop"><h4>${esc(T(s,'学校名称(中文）')||T(s,'学校名称(School Name）'))}</h4><div class="en">${esc(T(s,'学校名称(School Name）'))}</div><div class="kv">${kv.map(([a,b])=>`<span>${a}</span><span>${esc(String(b).slice(0,120))}</span>`).join('')}</div><button onclick="mpDetail(${i.idx})">查看详情 →</button></div>`;
 }
 function mpDetail(idx){ closeMapPage(); openDetail(idx); }
@@ -2920,14 +2940,23 @@ function mpRender(fit){
     m.on('click',()=>mpActive(i.idx,false));
     m.addTo(mpLayer); mpMarkers[i.idx]=m;
   });
+  if(mpOrigin){ (mpOriginMk||(mpOriginMk=L.marker([mpOrigin.lat,mpOrigin.lng],{icon:L.divIcon({className:'',html:'<div style="font-size:26px;line-height:26px;transform:translate(-50%,-90%);text-shadow:0 1px 3px #fff">📍</div>'})}).bindTooltip('出发地：'+mpOrigin.label))).addTo(mpLayer); }
+  const itemHtml=i=>{const d=mpNearRes&&mpNearRes[i.idx];return `<div class="mp-it" data-i="${i.idx}" onclick="mpActive(${i.idx},true)"><i style="background:${mpColor(i.reg)}"></i><div><b>${escHtmlBP(T(i.s,'学校名称(中文）')||T(i.s,'学校名称(School Name）'))}</b><small>${escHtmlBP(T(i.s,'学校名称(School Name）'))}</small><small>${escHtmlBP([T(i.s,'州 State'),T(i.s,'城市'),i.reg,i.ge].filter(Boolean).join(' · '))}</small>${d?`<span class="mp-dist">🚗 ${escHtmlBP(d.time)} · ${escHtmlBP(d.dist)}${d.est?'（估算）':''}</span>`:''}</div></div>`;};
+  if(mpNearRes){
+    const arr=list.slice().sort((a,b)=>mpNearRes[a.idx].sec-mpNearRes[b.idx].sec);
+    document.getElementById('mp-list').innerHTML=`<div class="mp-grp">距 ${escHtmlBP(mpOrigin.label)} · 按路程排序 · ${arr.length} 所</div>`+arr.map(itemHtml).join('')||'';
+    if(!arr.length) document.getElementById('mp-list').innerHTML='<div style="padding:16px;color:#999;font-size:.8rem;text-align:center">这个范围内没有符合条件的学校，可以把时间放宽一些</div>';
+  } else {
   const byState={}; list.forEach(i=>{(byState[i.st]=byState[i.st]||[]).push(i);});
   const sts=Object.keys(byState).sort();
   document.getElementById('mp-list').innerHTML=sts.map(st=>`<div class="mp-grp">${st} · ${byState[st].length} 所</div>`+byState[st].sort((a,b)=>T(a.s,'学校名称(School Name）').localeCompare(T(b.s,'学校名称(School Name）'))).map(i=>`<div class="mp-it" data-i="${i.idx}" onclick="mpActive(${i.idx},true)"><i style="background:${mpColor(i.reg)}"></i><div><b>${escHtmlBP(T(i.s,'学校名称(中文）')||T(i.s,'学校名称(School Name）'))}</b><small>${escHtmlBP(T(i.s,'学校名称(School Name）'))}</small><small>${escHtmlBP([T(i.s,'城市'),i.reg,i.ge].filter(Boolean).join(' · '))}</small></div></div>`).join('')).join('')||'<div style="padding:16px;color:#999;font-size:.8rem;text-align:center">没有符合条件的学校</div>';
+  }
   document.getElementById('mp-legend').innerHTML=MP_REGIONS.filter(r=>list.some(i=>i.reg===r.k)).map(r=>`<div><i style="background:${r.c}"></i>${r.k}</div>`).join('')+'<div class="tl"><button onclick="mpFit()">⤢ 显示全部</button></div>';
   if(fit) mpFit();
 }
 function mpFit(){
   let pts=Object.values(mpMarkers).map(m=>m.getLatLng());
+  if(mpOrigin){ pts.push(L.latLng(mpOrigin.lat,mpOrigin.lng)); if(pts.length===1){ mpMap.setView(pts[0],8); return; } mpMap.fitBounds(L.latLngBounds(pts).pad(0.12),{maxZoom:10}); return; }
   if(!pts.length) return;
   const main48=pts.filter(p=>p.lat>24&&p.lat<50&&p.lng>-126); // 默认聚焦美国本土，夏威夷/阿拉斯加单独筛选时再显示
   if(main48.length) pts=main48;
@@ -2940,6 +2969,70 @@ function mpActive(idx,fly){
   const m=mpMarkers[idx]; if(!m) return;
   if(fly){ mpMap.flyTo(m.getLatLng(),Math.max(mpMap.getZoom(),9),{duration:.6}); setTimeout(()=>m.openPopup(),650); document.getElementById('mp-side').classList.remove('list'); }
 }
+
+// ── 地图页：按出发地查周边学校 ──
+const MP_AIRPORTS=[['洛杉矶 LAX',33.9416,-118.4085],['旧金山 SFO',37.6213,-122.379],['西雅图 SEA',47.4502,-122.3088],['纽约 JFK',40.6413,-73.7781],['波士顿 BOS',42.3656,-71.0096],['华盛顿 IAD',38.9531,-77.4565],['费城 PHL',39.8744,-75.2424],['芝加哥 ORD',41.9742,-87.9073],['底特律 DTW',42.2162,-83.3554],['明尼阿波利斯 MSP',44.8848,-93.2223],['亚特兰大 ATL',33.6407,-84.4277],['迈阿密 MIA',25.7959,-80.287],['达拉斯 DFW',32.8998,-97.0403],['休斯顿 IAH',29.9902,-95.3368],['丹佛 DEN',39.8561,-104.6737],['凤凰城 PHX',33.4342,-112.0116],['盐湖城 SLC',40.7899,-111.9791],['夏威夷 HNL',21.3245,-157.9251]];
+function mpKm(a,b,c,d){const R=6371,r=Math.PI/180,x=Math.sin((c-a)*r/2)**2+Math.cos(a*r)*Math.cos(c*r)*Math.sin((d-b)*r/2)**2;return 2*R*Math.asin(Math.sqrt(x));}
+function mpFmtTime(sec){const m=Math.round(sec/60);return m<60?m+' 分钟':Math.floor(m/60)+' 小时'+(m%60?' '+(m%60)+' 分':'');}
+function mpMsg(t){document.getElementById('mp-nmsg').innerHTML=t;}
+function mpClearNear(silent){ mpOrigin=null; mpNearRes=null; if(mpOriginMk&&mpLayer) mpLayer.removeLayer(mpOriginMk); mpOriginMk=null; mpMsg(''); if(!silent) mpRender(true); }
+function mpWithTimeout(p,ms){return Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej(new Error('timeout')),ms))]);}
+async function mpGeocode(q){
+  const air=MP_AIRPORTS.find(a=>a[0]===q||a[0].includes(q)||q.toUpperCase()===a[0].split(' ')[1]);
+  if(air) return {lat:air[1],lng:air[2],label:air[0]};
+  const sch=mpItems.find(i=>nameFuzzy(q,i.s)||T(i.s,'学校名称(中文）')===q);
+  if(sch) return {lat:sch.lat,lng:sch.lng,label:T(sch.s,'学校名称(中文）')||T(sch.s,'学校名称(School Name）')};
+  const key=(document.getElementById('gmaps-key')||{}).value;
+  if(key){
+    try{
+      await mpWithTimeout(loadGoogleMaps(key),8000);
+      const r=await mpWithTimeout(new Promise((res,rej)=>new google.maps.Geocoder().geocode({address:q},(rs,st)=>st==='OK'&&rs[0]?res(rs[0]):rej(new Error(st)))),8000);
+      return {lat:r.geometry.location.lat(),lng:r.geometry.location.lng(),label:q,google:true};
+    }catch(e){}
+  }
+  try{
+    const r=await mpWithTimeout(fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=us&q='+encodeURIComponent(q)).then(x=>x.json()),8000);
+    if(r&&r[0]) return {lat:+r[0].lat,lng:+r[0].lon,label:q};
+  }catch(e){}
+  return null;
+}
+async function mpDriving(origin,cands){
+  // Google 真实驾车路程；不可用时返回 null
+  if(!(window.google&&google.maps&&google.maps.DistanceMatrixService)) return null;
+  const svc=new google.maps.DistanceMatrixService(), out={};
+  for(let k=0;k<cands.length;k+=25){
+    const b=cands.slice(k,k+25);
+    mpMsg(`⏳ 正在计算真实驾车路程… ${Math.min(k+25,cands.length)}/${cands.length}`);
+    const r=await mpWithTimeout(new Promise((res,rej)=>svc.getDistanceMatrix({origins:[{lat:origin.lat,lng:origin.lng}],destinations:b.map(i=>({lat:i.lat,lng:i.lng})),travelMode:'DRIVING',unitSystem:google.maps.UnitSystem.METRIC},(rs,st)=>st==='OK'?res(rs):rej(new Error(st)))),15000);
+    r.rows[0].elements.forEach((el,j)=>{ if(el.status==='OK') out[b[j].idx]={sec:el.duration.value,time:mpFmtTime(el.duration.value),dist:(el.distance.value/1000).toFixed(0)+' 公里'}; });
+  }
+  return out;
+}
+async function mpNear(){
+  const q=document.getElementById('mp-addr').value.trim();
+  if(!q){ mpMsg('请输入出发地址、城市或学校名'); return; }
+  if(!mpMap) await openMapPage();
+  const hr=+document.getElementById('mp-hr').value;
+  mpMsg('⏳ 正在查找出发地…');
+  const o=await mpGeocode(q);
+  if(!o){ mpMsg('没有找到这个地址。可以换成英文城市名（如 Boston, MA），或从「常用机场」里选一个。'); return; }
+  const cands=mpItems.filter(i=>mpKm(o.lat,o.lng,i.lat,i.lng)<=hr*105);
+  let res=null, est=false;
+  const gk=(document.getElementById('gmaps-key')||{}).value;
+  if(gk&&cands.length&&!(window.google&&google.maps&&google.maps.DistanceMatrixService)){ mpMsg('⏳ 正在连接地图服务…'); try{ await mpWithTimeout(loadGoogleMaps(gk),8000); }catch(e){} }
+  try{ res=cands.length?await mpDriving(o,cands):{}; }catch(e){ res=null; }
+  if(!res){ // 估算：直线距离 × 1.25 ≈ 驾车距离，平均 80 公里/小时
+    est=true; res={};
+    cands.forEach(i=>{const km=mpKm(o.lat,o.lng,i.lat,i.lng)*1.25, sec=km/80*3600; res[i.idx]={sec,time:mpFmtTime(sec),dist:km.toFixed(0)+' 公里',est:true};});
+  }
+  Object.keys(res).forEach(k=>{ if(res[k].sec>hr*3600) delete res[k]; });
+  mpOrigin=o; mpNearRes=res;
+  mpOriginMk&&mpLayer.removeLayer(mpOriginMk); mpOriginMk=null;
+  const n=Object.keys(res).length;
+  mpMsg(`📍 ${escHtmlBP(o.label)} · 驾车 ${hr} 小时内共 <b>${n}</b> 所${est?'（路程为直线距离估算，仅供参考）':'（Google 真实驾车路程）'}<button onclick="mpClearNear()">清除</button>`);
+  mpRender(true);
+}
+
 async function openMapPage(){
   const pg=document.getElementById('map-page'); pg.classList.add('open'); pg.setAttribute('aria-hidden','false');
   if(location.hash!=='#map'){ try{ history.replaceState(null,'','#map'); }catch(e){ location.hash='map'; } }
@@ -2958,6 +3051,7 @@ async function openMapPage(){
     tl.addTo(mpMap);
   }
   mpLayer=L.layerGroup().addTo(mpMap);
+  const air=document.getElementById('mp-air'); MP_AIRPORTS.forEach(a=>{const op=document.createElement('option');op.value=a[0];op.textContent=a[0];air.appendChild(op);});
   mpChips(); mpRender(true);
 }
 function closeMapPage(){
