@@ -940,7 +940,9 @@ a.dtv-link:hover{text-decoration:underline;}
 .mp-lstbtn{display:none;}
 @media(max-width:768px){
   .mp-top{padding:8px 10px;gap:8px;}
-  .mp-top h2{font-size:.95rem;}
+  .mp-top h2{display:none;}
+  .mp-top .mp-cnt{font-size:.72rem;}
+  .mp-top button{padding:6px 8px;font-size:.74rem;}
   .mp-body{flex-direction:column;overflow-y:auto;}
   .mp-side{width:auto;border-right:none;border-bottom:1px solid #e3ddcf;max-height:none;flex:none;}
   .mp-ctrl{padding:8px 10px;gap:6px;}
@@ -1145,6 +1147,7 @@ a.dtv-link:hover{text-decoration:underline;}
     <button onclick="closeMapPage()">← 返回列表</button>
     <h2>🗺 学校地图</h2>
     <span class="mp-cnt">地图上 <b id="mp-n">0</b> 所</span>
+    <button class="mp-pdf" id="mp-ppt" onclick="mpExportPpt()">📊 导出 PPT</button>
     <button class="mp-pdf" id="mp-pdf" onclick="mpExportPdf()">📄 导出 PDF</button>
   </div>
   <div class="mp-body">
@@ -3173,15 +3176,17 @@ async function mpDrawMapCanvas(list,W,H,opt){
   if(!tilesOk) MP_AIRPORTS.forEach(a=>{const x=X(a[2]),y=Y(a[1]); if(!inMap(x,y))return; g.fillStyle='#6b7785'; g.fillRect(x-6,y-6,12,12); const t=a[0].split(' ')[0]; const w=g.measureText(t).width; const r=[x+10,y-14,x+14+w,y+14]; if(!hit(r)){g.fillText(t,x+12,y); placed.push(r);} });
   if(mpOrigin){const x=X(mpOrigin.lng),y=Y(mpOrigin.lat); if(inMap(x,y)){ g.fillStyle='#d1495b'; g.beginPath(); for(let j=0;j<10;j++){const ang=-Math.PI/2+j*Math.PI/5, rr=j%2?11:26; g.lineTo(x+rr*Math.cos(ang),y+rr*Math.sin(ang));} g.closePath(); g.fill(); g.strokeStyle='#fff'; g.lineWidth=3; g.stroke(); placed.push([x-28,y-28,x+28,y+28]); g.font=`bold 26px ${MP_FONT}`; g.fillStyle='#d1495b'; const t='出发地：'+mpOrigin.label; const r=[x+30,y-16,x+34+g.measureText(t).width,y+16]; if(!hit(r)){g.fillText(t,x+32,y);placed.push(r);}}}
   // 引线 + 真实位置小点
-  pts.forEach(p=>{ if(Math.hypot(p.x-p.ox,p.y-p.oy)>R*0.6){ g.strokeStyle='rgba(26,26,46,.55)'; g.lineWidth=2; g.beginPath(); g.moveTo(p.ox,p.oy); g.lineTo(p.x,p.y); g.stroke(); g.beginPath(); g.arc(p.ox,p.oy,4,0,7); g.fillStyle='#1a1a2e'; g.fill(); } });
-  pts.forEach(p=>{ g.beginPath(); g.arc(p.x,p.y,R,0,7); g.fillStyle=mpColor(p.i.reg); g.fill(); g.lineWidth=3; g.strokeStyle='#fff'; g.stroke(); g.fillStyle='#fff'; g.font=`bold ${String(p.i._n).length>2?R-3:R}px ${MP_FONT}`; g.textAlign='center'; g.fillText(p.i._n,p.x,p.y+1); g.textAlign='left'; });
+  const shapes={markers:[],labels:[],R};
+  if(!opt.collect) pts.forEach(p=>{ if(Math.hypot(p.x-p.ox,p.y-p.oy)>R*0.6){ g.strokeStyle='rgba(26,26,46,.55)'; g.lineWidth=2; g.beginPath(); g.moveTo(p.ox,p.oy); g.lineTo(p.x,p.y); g.stroke(); g.beginPath(); g.arc(p.ox,p.oy,4,0,7); g.fillStyle='#1a1a2e'; g.fill(); } });
+  pts.forEach(p=>shapes.markers.push({i:p.i,x:p.x,y:p.y,ox:p.ox,oy:p.oy,moved:Math.hypot(p.x-p.ox,p.y-p.oy)>R*0.6}));
+  if(!opt.collect) pts.forEach(p=>{ g.beginPath(); g.arc(p.x,p.y,R,0,7); g.fillStyle=mpColor(p.i.reg); g.fill(); g.lineWidth=3; g.strokeStyle='#fff'; g.stroke(); g.fillStyle='#fff'; g.font=`bold ${String(p.i._n).length>2?R-3:R}px ${MP_FONT}`; g.textAlign='center'; g.fillText(p.i._n,p.x,p.y+1); g.textAlign='left'; });
   // 名称标签：8 个方向轮流尝试，放不下只留编号
   const lf=sub.length>60?20:24; g.font=`${lf}px ${MP_FONT}`;
   const noLabel=[];
   pts.forEach(p=>{ const t=T(p.i.s,'学校名称(中文）')||T(p.i.s,'学校名称(School Name）'); const w=g.measureText(t).width, hh=lf+6;
     const o=R+5, opts=[[p.x+o,p.y-hh/2],[p.x-o-w,p.y-hh/2],[p.x-w/2,p.y-o-hh],[p.x-w/2,p.y+o],[p.x+o*.7,p.y-o-hh*.6],[p.x-o*.7-w,p.y-o-hh*.6],[p.x+o*.7,p.y+o*.6],[p.x-o*.7-w,p.y+o*.6]];
     let ok=false;
-    for(const [x,y] of opts){ const r=[x-3,y,x+w+3,y+hh]; if(r[0]>M&&r[2]<M+mw&&r[1]>top&&r[3]<top+mh&&!hit(r)){ g.fillStyle='rgba(255,255,255,.88)'; g.fillRect(r[0],r[1],r[2]-r[0],r[3]-r[1]); g.fillStyle='#1a1a2e'; g.fillText(t,x,y+hh/2+1); placed.push(r); ok=true; break; } }
+    for(const [x,y] of opts){ const r=[x-3,y,x+w+3,y+hh]; if(r[0]>M&&r[2]<M+mw&&r[1]>top&&r[3]<top+mh&&!hit(r)){ if(opt.collect) shapes.labels.push({t,x:r[0],y:r[1],w:r[2]-r[0],h:r[3]-r[1],fs:lf}); else { g.fillStyle='rgba(255,255,255,.88)'; g.fillRect(r[0],r[1],r[2]-r[0],r[3]-r[1]); g.fillStyle='#1a1a2e'; g.fillText(t,x,y+hh/2+1); } placed.push(r); ok=true; break; } }
     if(!ok) noLabel.push(p.i);
   });
   g.restore();
@@ -3189,7 +3194,7 @@ async function mpDrawMapCanvas(list,W,H,opt){
   if(regs.length){ g.font=`24px ${MP_FONT}`; const lw=230, lh=regs.length*38+20; const lx=M+16, ly=top+mh-lh-16; g.fillStyle='rgba(255,255,255,.95)'; g.fillRect(lx,ly,lw,lh); g.strokeStyle='#ccc'; g.lineWidth=1; g.strokeRect(lx,ly,lw,lh); regs.forEach((r,j)=>{ g.beginPath(); g.arc(lx+26,ly+30+j*38,10,0,7); g.fillStyle=r.c; g.fill(); g.fillStyle='#333'; g.fillText(r.k,lx+46,ly+31+j*38); }); }
   g.strokeStyle='#ccc'; g.lineWidth=2; g.strokeRect(M,top,mw,mh);
   // 供外部判断哪里太挤：返回每个点的像素位置与是否被推开/没有名字
-  return {cv, pts:pts.map(p=>({i:p.i,ox:p.ox,oy:p.oy,moved:Math.hypot(p.x-p.ox,p.y-p.oy)>R*0.6})), noLabel:new Set(noLabel), R, span:[la1-la0,lo1-lo0], tilesOk};
+  return {cv, pts:pts.map(p=>({i:p.i,ox:p.ox,oy:p.oy,moved:Math.hypot(p.x-p.ox,p.y-p.oy)>R*0.6})), noLabel:new Set(noLabel), R, span:[la1-la0,lo1-lo0], tilesOk, shapes};
 }
 // 找出太挤的地方：圆点被推开或没放下名字的学校，按就近原则聚成几片
 function mpDenseClusters(res){
@@ -3240,6 +3245,96 @@ function mpDrawListCanvases(list,W,H){
   }
   return pages;
 }
+
+// 逐层处理：总图里放不下名字的地方出“局部图”，局部图里仍太挤的再细分一层
+async function mpBuildMapPages(list,W,H,collect){
+  const out=[];
+  const level=async (opt,depth,prefix)=>{
+    const res=await mpDrawMapCanvas(list,W,H,Object.assign({},opt,{collect:false}));
+    const cl=depth<2?mpDenseClusters(res):[];
+    const insets=cl.map((b,j)=>({b,label:prefix?prefix+'-'+(j+1):String.fromCharCode(65+j)}));
+    const final=(collect||insets.length)?await mpDrawMapCanvas(list,W,H,Object.assign({},opt,{insets,collect})):res;
+    out.push(Object.assign(final,{title:opt.title||('学校地图 · '+list.length+' 所')}));
+    for(const ins of insets){
+      const [a0,a1,b0,b1]=ins.b;
+      const inside=(opt.sub||list).filter(i=>i.lat>=a0&&i.lat<=a1&&i.lng>=b0&&i.lng<=b1);
+      await level({sub:inside,bounds:ins.b,minSpan:depth?.05:.12,title:'局部图 '+ins.label+' · '+inside.length+' 所',sub2:'放大显示较密集的区域，编号与总图、清单一致'},depth+1,ins.label);
+    }
+  };
+  await level({},0,'');
+  return out;
+}
+function mpLoadPptx(){
+  if(window.PptxGenJS) return Promise.resolve();
+  return new Promise((res,rej)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js';s.onload=res;s.onerror=()=>rej(new Error('PPT 组件加载失败，请检查网络'));document.head.appendChild(s);});
+}
+function mpSortForExport(list){
+  return mpNearRes ? list.slice().sort((a,b)=>mpNearRes[a.idx].sec-mpNearRes[b.idx].sec)
+                   : list.slice().sort((a,b)=>(a.st+T(a.s,'学校名称(School Name）')).localeCompare(b.st+T(b.s,'学校名称(School Name）')));
+}
+async function mpExportPpt(){
+  const btn=document.getElementById('mp-ppt'); const old=btn.textContent;
+  try{
+    let list=mpFiltered();
+    if(!list.length){ btn.textContent='没有可导出的学校'; setTimeout(()=>btn.textContent=old,2000); return; }
+    btn.disabled=true; btn.textContent='⏳ 生成中…';
+    await mpLoadPptx();
+    list=mpSortForExport(list); list.forEach((i,n)=>i._n=n+1);
+    const W=2400,H=1697, SW=11.69, SH=8.27, k=SW/W; // A4 横版，像素→英寸
+    btn.textContent='⏳ 加载街道底图…';
+    const maps=await mpBuildMapPages(list,W,H,true);
+    const pptx=new PptxGenJS();
+    pptx.defineLayout({name:'A4L',width:SW,height:SH}); pptx.layout='A4L';
+    pptx.title='学校地图';
+    const FONT='Microsoft YaHei';
+    const listSlideStart=maps.length+1; // 清单第一页的页码
+    maps.forEach(m=>{
+      const sl=pptx.addSlide();
+      sl.addImage({data:m.cv.toDataURL('image/jpeg',0.9),x:0,y:0,w:SW,h:SH});
+      const R=Math.max(m.shapes.R*k,0.12);
+      // 引线（被推开的圆点连回真实位置）
+      m.shapes.markers.forEach(mk=>{ if(!mk.moved) return;
+        const x1=mk.ox*k,y1=mk.oy*k,x2=mk.x*k,y2=mk.y*k;
+        sl.addShape(pptx.ShapeType.line,{x:Math.min(x1,x2),y:Math.min(y1,y2),w:Math.max(Math.abs(x2-x1),0.001),h:Math.max(Math.abs(y2-y1),0.001),flipH:(x2<x1)!==(y2<y1),line:{color:'1A1A2E',width:1,transparency:40}});
+        sl.addShape(pptx.ShapeType.ellipse,{x:x1-0.025,y:y1-0.025,w:0.05,h:0.05,fill:{color:'1A1A2E'},line:{color:'1A1A2E',width:0}});
+      });
+      // 校名标签：可拖动、可修改
+      m.shapes.labels.forEach(lb=>{
+        sl.addText(lb.t,{x:lb.x*k,y:lb.y*k,w:lb.w*k+0.08,h:lb.h*k,fill:{color:'FFFFFF',transparency:12},color:'1A1A2E',fontFace:FONT,fontSize:Math.round(lb.fs*k*72*0.92),margin:[0,2,0,2],valign:'middle',fit:'none'});
+      });
+      // 学校圆点：每个都是独立图形，鼠标停留显示完整校名，点击跳到清单
+      m.shapes.markers.forEach(mk=>{
+        const i=mk.i, cn=T(i.s,'学校名称(中文）'), en=T(i.s,'学校名称(School Name）');
+        const tip=(cn?cn+' ':'')+en+(mpNearRes&&mpNearRes[i.idx]?'｜车程 '+mpNearRes[i.idx].time+' · '+mpNearRes[i.idx].dist:'');
+        const per=14, slideNo=listSlideStart+Math.floor((i._n-1)/per);
+        sl.addText(String(i._n),{shape:pptx.ShapeType.ellipse,x:mk.x*k-R,y:mk.y*k-R,w:2*R,h:2*R,fill:{color:mpColor(i.reg).replace('#','')},line:{color:'FFFFFF',width:1.5},color:'FFFFFF',bold:true,fontFace:'Arial',fontSize:String(i._n).length>2?7:9,align:'center',valign:'middle',margin:0,wrap:false,hyperlink:{slide:slideNo,tooltip:tip}});
+      });
+    });
+    // 学校清单（可编辑表格）
+    const near=!!mpNearRes, per=14;
+    const head=['#','学校（中文）','School Name','州','区域','城市'].concat(near?['车程']:[]);
+    const colW=near?[0.4,2.2,3.0,0.5,1.0,1.4,2.0]:[0.4,2.6,3.9,0.6,1.1,1.9];
+    for(let p=0;p*per<list.length;p++){
+      const sl=pptx.addSlide();
+      sl.addText('学校清单（编号对应地图）',{x:0.4,y:0.25,w:8,h:0.5,fontFace:FONT,fontSize:20,bold:true,color:'1A1A2E'});
+      sl.addText('第 '+(p+1)+' / '+Math.ceil(list.length/per)+' 页',{x:SW-2.4,y:0.3,w:2,h:0.4,fontFace:FONT,fontSize:11,color:'888888',align:'right'});
+      const rows=[head.map(t=>({text:t,options:{bold:true,color:'C9A84C',fill:{color:'1A1A2E'}}}))];
+      list.slice(p*per,(p+1)*per).forEach((i,j)=>{
+        const d=near&&mpNearRes[i.idx];
+        const r=[String(i._n),T(i.s,'学校名称(中文）'),T(i.s,'学校名称(School Name）'),i.st,i.reg,(T(i.s,'城市')||'').split(/[,，]/)[0]].concat(near?[d?(d.time+' · '+d.dist+(d.est?'（估算）':'')):'']:[]);
+        rows.push(r.map((t,c)=>({text:t,options:Object.assign({fill:{color:j%2?'FAF8F3':'FFFFFF'}},c===0?{bold:true,color:mpColor(i.reg).replace('#',''),align:'center'}:{})})));
+      });
+      sl.addTable(rows,{x:0.4,y:0.9,w:SW-0.8,colW,fontFace:FONT,fontSize:10,color:'333333',border:{type:'solid',color:'E5E0D4',pt:0.5},rowH:0.46,valign:'middle'});
+    }
+    const d=new Date(); const name=`学校地图_${list.length}所_${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}.pptx`;
+    const blob=await pptx.write({outputType:'blob'});
+    if(typeof claudeSave==='function') await claudeSave(name, blob);
+    else { const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),4000); }
+    btn.textContent='✅ 已导出';
+  }catch(e){ btn.textContent='导出失败：'+((e&&e.message)||e); }
+  finally{ btn.disabled=false; setTimeout(()=>btn.textContent=old,2500); }
+}
+
 async function mpExportPdf(){
   const btn=document.getElementById('mp-pdf'); const old=btn.textContent;
   try{
@@ -3251,22 +3346,8 @@ async function mpExportPdf(){
                      : list.slice().sort((a,b)=>(a.st+T(a.s,'学校名称(School Name）')).localeCompare(b.st+T(b.s,'学校名称(School Name）')));
     const W=2400,H=1697;
     list.forEach((i,n)=>i._n=n+1);
-    const pages=[];
-    // 逐层处理：总图里放不下名字的地方出“局部图”，局部图里仍太挤的再细分一层
-    const level=async (opt,depth,prefix)=>{
-      const res=await mpDrawMapCanvas(list,W,H,opt);
-      const cl=depth<2?mpDenseClusters(res):[];
-      if(!cl.length){ pages.push(res.cv); return; }
-      const insets=cl.map((b,j)=>({b,label:prefix?prefix+'-'+(j+1):String.fromCharCode(65+j)}));
-      pages.push((await mpDrawMapCanvas(list,W,H,Object.assign({},opt,{insets}))).cv);
-      for(const ins of insets){
-        const [a0,a1,b0,b1]=ins.b;
-        const inside=(opt.sub||list).filter(i=>i.lat>=a0&&i.lat<=a1&&i.lng>=b0&&i.lng<=b1);
-        await level({sub:inside,bounds:ins.b,minSpan:depth?.05:.12,title:'局部图 '+ins.label+' · '+inside.length+' 所',sub2:'放大显示较密集的区域，编号与总图、清单一致'},depth+1,ins.label);
-      }
-    };
     btn.textContent='⏳ 加载街道底图…';
-    await level({},0,'');
+    const pages=(await mpBuildMapPages(list,W,H,false)).map(r=>r.cv);
     pages.push(...mpDrawListCanvases(list,W,H));
     const doc=new jspdf.jsPDF({orientation:'landscape',unit:'mm',format:'a4',compress:true});
     pages.forEach((cv,i)=>{ if(i) doc.addPage(); doc.addImage(cv.toDataURL('image/jpeg',0.92),'JPEG',0,0,297,210); });
