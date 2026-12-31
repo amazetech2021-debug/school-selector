@@ -956,6 +956,9 @@ a.dtv-link:hover{text-decoration:underline;}
 .mp-nmsg{font-size:.72rem;color:#7a6a3e;line-height:1.5;}
 .mp-nmsg button{border:none;background:none;color:#2d7a6a;cursor:pointer;font-size:.72rem;padding:0 0 0 4px;}
 .mp-dist{display:block;font-size:.74rem;color:#2d7a6a;font-weight:600;margin-top:2px;}
+.mp-copy{display:flex;flex-direction:column;gap:6px;}
+.mp-copy textarea{width:100%;box-sizing:border-box;font-size:13px;line-height:1.5;padding:8px;border:1px solid #e3d6ad;border-radius:7px;background:#fff;color:#222;resize:vertical;font-family:inherit;}
+.mp-copy button{align-self:flex-start;padding:7px 14px;min-height:36px;border:none;border-radius:7px;background:#2d7a6a;color:#fff;font-weight:600;cursor:pointer;font-size:.8rem;}
 </style>
 </head>
 <body>
@@ -1154,6 +1157,10 @@ a.dtv-link:hover{text-decoration:underline;}
             <button class="mp-go" onclick="mpNear()">查询</button>
           </div>
           <div class="mp-nmsg" id="mp-nmsg"></div>
+          <div class="mp-copy" id="mp-copy" style="display:none">
+            <textarea id="mp-copytxt" readonly rows="6"></textarea>
+            <button onclick="mpCopy()" id="mp-copybtn">📋 复制文字</button>
+          </div>
         </div>
         <input id="mp-q" type="search" placeholder="搜索学校名、城市、州…" oninput="mpSearch()">
         <div class="mp-lbl">地理区域</div>
@@ -2944,6 +2951,7 @@ function mpRender(fit){
   const itemHtml=i=>{const d=mpNearRes&&mpNearRes[i.idx];return `<div class="mp-it" data-i="${i.idx}" onclick="mpActive(${i.idx},true)"><i style="background:${mpColor(i.reg)}"></i><div><b>${escHtmlBP(T(i.s,'学校名称(中文）')||T(i.s,'学校名称(School Name）'))}</b><small>${escHtmlBP(T(i.s,'学校名称(School Name）'))}</small><small>${escHtmlBP([T(i.s,'州 State'),T(i.s,'城市'),i.reg,i.ge].filter(Boolean).join(' · '))}</small>${d?`<span class="mp-dist">🚗 ${escHtmlBP(d.time)} · ${escHtmlBP(d.dist)}${d.est?'（估算）':''}</span>`:''}</div></div>`;};
   if(mpNearRes){
     const arr=list.slice().sort((a,b)=>mpNearRes[a.idx].sec-mpNearRes[b.idx].sec);
+    mpBuildCopy(arr);
     document.getElementById('mp-list').innerHTML=`<div class="mp-grp">距 ${escHtmlBP(mpOrigin.label)} · 按路程排序 · ${arr.length} 所</div>`+arr.map(itemHtml).join('')||'';
     if(!arr.length) document.getElementById('mp-list').innerHTML='<div style="padding:16px;color:#999;font-size:.8rem;text-align:center">这个范围内没有符合条件的学校，可以把时间放宽一些</div>';
   } else {
@@ -2975,13 +2983,32 @@ const MP_AIRPORTS=[['洛杉矶 LAX',33.9416,-118.4085],['旧金山 SFO',37.6213,
 function mpKm(a,b,c,d){const R=6371,r=Math.PI/180,x=Math.sin((c-a)*r/2)**2+Math.cos(a*r)*Math.cos(c*r)*Math.sin((d-b)*r/2)**2;return 2*R*Math.asin(Math.sqrt(x));}
 function mpFmtTime(sec){const m=Math.round(sec/60);return m<60?m+' 分钟':Math.floor(m/60)+' 小时'+(m%60?' '+(m%60)+' 分':'');}
 function mpMsg(t){document.getElementById('mp-nmsg').innerHTML=t;}
-function mpClearNear(silent){ mpOrigin=null; mpNearRes=null; if(mpOriginMk&&mpLayer) mpLayer.removeLayer(mpOriginMk); mpOriginMk=null; mpMsg(''); if(!silent) mpRender(true); }
+function mpBuildCopy(arr){
+  const box=document.getElementById('mp-copy'), ta=document.getElementById('mp-copytxt');
+  if(!mpNearRes||!mpOrigin){ box.style.display='none'; return; }
+  const hr=document.getElementById('mp-hr').value, est=arr.some(i=>mpNearRes[i.idx].est);
+  const lines=[`📍 出发地：${mpOrigin.label}`,`🚗 驾车 ${hr} 小时内的学校（共 ${arr.length} 所，按路程从近到远）`,''];
+  arr.forEach((i,n)=>{
+    const d=mpNearRes[i.idx], cn=T(i.s,'学校名称(中文）'), en=T(i.s,'学校名称(School Name）');
+    lines.push(`${n+1}. ${cn?cn+' ':''}${en}`);
+    lines.push(`   ${[T(i.s,'州 State')].filter(Boolean).join(' · ')}${T(i.s,'州 State')?' · ':''}车程约 ${d.time}，${d.dist}`);
+  });
+  lines.push('',est?'注：路程按直线距离估算，实际以导航为准。':'注：路程为 Google 地图驾车路程，实际会受路况影响。');
+  ta.value=lines.join('\n'); box.style.display=arr.length?'flex':'none';
+  document.getElementById('mp-copybtn').textContent='📋 复制文字';
+}
+async function mpCopy(){
+  const ta=document.getElementById('mp-copytxt'), btn=document.getElementById('mp-copybtn');
+  try{ await navigator.clipboard.writeText(ta.value); btn.textContent='✅ 已复制，可以直接粘贴发送'; }
+  catch(e){ ta.focus(); ta.select(); try{ document.execCommand('copy'); btn.textContent='✅ 已复制，可以直接粘贴发送'; }catch(_){ btn.textContent='请长按文字框手动复制'; } }
+}
+function mpClearNear(silent){ document.getElementById('mp-copy').style.display='none'; mpOrigin=null; mpNearRes=null; if(mpOriginMk&&mpLayer) mpLayer.removeLayer(mpOriginMk); mpOriginMk=null; mpMsg(''); if(!silent) mpRender(true); }
 function mpWithTimeout(p,ms){return Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej(new Error('timeout')),ms))]);}
 async function mpGeocode(q){
   const air=MP_AIRPORTS.find(a=>a[0]===q||a[0].includes(q)||q.toUpperCase()===a[0].split(' ')[1]);
   if(air) return {lat:air[1],lng:air[2],label:air[0]};
   const sch=mpItems.find(i=>nameFuzzy(q,i.s)||T(i.s,'学校名称(中文）')===q);
-  if(sch) return {lat:sch.lat,lng:sch.lng,label:T(sch.s,'学校名称(中文）')||T(sch.s,'学校名称(School Name）')};
+  if(sch) return {lat:sch.lat,lng:sch.lng,label:T(sch.s,'学校名称(中文）')||T(sch.s,'学校名称(School Name）'),idx:sch.idx};
   const key=(document.getElementById('gmaps-key')||{}).value;
   if(key){
     try{
@@ -3013,6 +3040,7 @@ async function mpNear(){
   if(!q){ mpMsg('请输入出发地址、城市或学校名'); return; }
   if(!mpMap) await openMapPage();
   const hr=+document.getElementById('mp-hr').value;
+  const airSel=document.getElementById('mp-air'); if(airSel.value!==q) airSel.value='';
   mpMsg('⏳ 正在查找出发地…');
   const o=await mpGeocode(q);
   if(!o){ mpMsg('没有找到这个地址。可以换成英文城市名（如 Boston, MA），或从「常用机场」里选一个。'); return; }
@@ -3026,6 +3054,7 @@ async function mpNear(){
     cands.forEach(i=>{const km=mpKm(o.lat,o.lng,i.lat,i.lng)*1.25, sec=km/80*3600; res[i.idx]={sec,time:mpFmtTime(sec),dist:km.toFixed(0)+' 公里',est:true};});
   }
   Object.keys(res).forEach(k=>{ if(res[k].sec>hr*3600) delete res[k]; });
+  if(o.idx!=null) delete res[o.idx]; // 以学校为出发地时不列出它自己
   mpOrigin=o; mpNearRes=res;
   mpOriginMk&&mpLayer.removeLayer(mpOriginMk); mpOriginMk=null;
   const n=Object.keys(res).length;
