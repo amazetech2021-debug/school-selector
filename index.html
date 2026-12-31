@@ -902,6 +902,12 @@ a.dtv-link:hover{text-decoration:underline;}
 .mp-top button{padding:7px 12px;min-height:36px;border:1px solid rgba(255,255,255,.25);background:transparent;color:#fff;border-radius:7px;cursor:pointer;font-size:.82rem;}
 .mp-top h2{margin:0;font-size:1.05rem;color:var(--gold);font-weight:600;}
 .mp-top .mp-pdf{border-color:var(--gold);color:var(--gold);font-weight:600;}
+#mp-imgbox{position:fixed;inset:0;z-index:9999;background:rgba(10,10,25,.92);overflow-y:auto;padding:14px;display:none;}
+#mp-imgbox.on{display:block;}
+#mp-imgbox .ib-bar{position:sticky;top:0;display:flex;gap:8px;align-items:center;justify-content:space-between;background:#1a1a2e;color:#fff;padding:10px 12px;border-radius:10px;margin-bottom:12px;font-size:.85rem;z-index:1;}
+#mp-imgbox .ib-bar button{background:none;border:1px solid #c9a84c;color:#c9a84c;border-radius:8px;padding:6px 12px;font-size:.82rem;cursor:pointer;white-space:nowrap;}
+#mp-imgbox img{display:block;width:100%;max-width:1100px;margin:0 auto 10px;border-radius:6px;background:#fff;}
+#mp-imgbox .ib-dl{display:block;margin:0 auto 22px;background:#c9a84c;color:#1a1a2e;border:none;border-radius:8px;padding:8px 18px;font-weight:600;cursor:pointer;}
 .mp-top .mp-cnt{margin-left:auto;font-size:.8rem;color:rgba(255,255,255,.7);}
 .mp-top .mp-cnt b{color:var(--gold);font-size:1rem;}
 .mp-body{flex:1;display:flex;min-height:0;}
@@ -942,7 +948,8 @@ a.dtv-link:hover{text-decoration:underline;}
   .mp-top{padding:8px 10px;gap:8px;}
   .mp-top h2{display:none;}
   .mp-top .mp-cnt{font-size:.72rem;}
-  .mp-top button{padding:6px 8px;font-size:.74rem;}
+  .mp-top button{padding:6px 8px;font-size:.74rem;white-space:nowrap;}
+  .mp-top .mp-lg{display:none;}
   .mp-body{flex-direction:column;overflow-y:auto;}
   .mp-side{width:auto;border-right:none;border-bottom:1px solid #e3ddcf;max-height:none;flex:none;}
   .mp-ctrl{padding:8px 10px;gap:6px;}
@@ -1147,8 +1154,9 @@ a.dtv-link:hover{text-decoration:underline;}
     <button onclick="closeMapPage()">← 返回列表</button>
     <h2>🗺 学校地图</h2>
     <span class="mp-cnt">地图上 <b id="mp-n">0</b> 所</span>
-    <button class="mp-pdf" id="mp-ppt" onclick="mpExportPpt()">📊 导出 PPT</button>
-    <button class="mp-pdf" id="mp-pdf" onclick="mpExportPdf()">📄 导出 PDF</button>
+    <button class="mp-pdf" id="mp-img" onclick="mpExportImg()">🖼️ <span class="mp-lg">导出 </span>图片</button>
+    <button class="mp-pdf" id="mp-ppt" onclick="mpExportPpt()">📊 <span class="mp-lg">导出 </span>PPT</button>
+    <button class="mp-pdf" id="mp-pdf" onclick="mpExportPdf()">📄 <span class="mp-lg">导出 </span>PDF</button>
   </div>
   <div class="mp-body">
     <div class="mp-side" id="mp-side">
@@ -3272,11 +3280,51 @@ function mpSortForExport(list){
   return mpNearRes ? list.slice().sort((a,b)=>mpNearRes[a.idx].sec-mpNearRes[b.idx].sec)
                    : list.slice().sort((a,b)=>(a.st+T(a.s,'学校名称(School Name）')).localeCompare(b.st+T(b.s,'学校名称(School Name）')));
 }
-async function mpExportPpt(){
-  const btn=document.getElementById('mp-ppt'); const old=btn.textContent;
+
+// 导出图片：总图、局部图、清单拼成长图（每张最多 10 页，避免手机浏览器画布超限），弹出预览，手机可长按保存
+async function mpExportImg(){
+  const btn=document.getElementById('mp-img'); const old=btn.innerHTML;
   try{
     let list=mpFiltered();
-    if(!list.length){ btn.textContent='没有可导出的学校'; setTimeout(()=>btn.textContent=old,2000); return; }
+    if(!list.length){ btn.textContent='没有可导出的学校'; setTimeout(()=>btn.innerHTML=old,2000); return; }
+    btn.disabled=true; btn.textContent='⏳ 加载街道底图…';
+    list=mpSortForExport(list); list.forEach((i,n)=>i._n=n+1);
+    const W=2400,H=1697;
+    const pages=(await mpBuildMapPages(list,W,H,false)).map(r=>r.cv).concat(mpDrawListCanvases(list,W,H));
+    btn.textContent='⏳ 生成图片…';
+    const OW=1400, OH=Math.round(OW*H/W), GAP=16, PER=10, imgs=[];
+    for(let s=0;s<pages.length;s+=PER){
+      const grp=pages.slice(s,s+PER);
+      const cv=document.createElement('canvas'); cv.width=OW; cv.height=grp.length*OH+(grp.length-1)*GAP;
+      const g=cv.getContext('2d'); g.fillStyle='#e9e6df'; g.fillRect(0,0,cv.width,cv.height);
+      grp.forEach((p,j)=>g.drawImage(p,0,j*(OH+GAP),OW,OH));
+      imgs.push(await new Promise(r=>cv.toBlob(r,'image/jpeg',0.88)));
+    }
+    const d=new Date(), ds=`${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}`;
+    const names=imgs.map((_,k)=>`学校地图_${list.length}所_${ds}${imgs.length>1?'_'+(k+1):''}.jpg`);
+    let box=document.getElementById('mp-imgbox');
+    if(!box){ box=document.createElement('div'); box.id='mp-imgbox'; document.body.appendChild(box); }
+    (box._urls||[]).forEach(u=>URL.revokeObjectURL(u));
+    box._urls=imgs.map(b=>URL.createObjectURL(b));
+    box.innerHTML=`<div class="ib-bar"><span>共 ${imgs.length} 张图片 · 手机长按图片可保存或发送</span><button onclick="mpCloseImg()">关闭</button></div>`+
+      box._urls.map((u,k)=>`<img src="${u}" alt="${names[k]}"><button class="ib-dl" onclick="mpSaveImg(${k})">⬇ 下载${imgs.length>1?'第 '+(k+1)+' 张':'图片'}</button>`).join('');
+    box._blobs=imgs; box._names=names; box.classList.add('on');
+    btn.textContent='✅ 已生成';
+  }catch(e){ btn.textContent='导出失败：'+((e&&e.message)||e); }
+  finally{ btn.disabled=false; setTimeout(()=>btn.innerHTML=old,2500); }
+}
+function mpCloseImg(){ const b=document.getElementById('mp-imgbox'); if(b) b.classList.remove('on'); }
+async function mpSaveImg(k){
+  const b=document.getElementById('mp-imgbox'); const blob=b._blobs[k], name=b._names[k];
+  if(typeof claudeSave==='function') return claudeSave(name, blob);
+  const a=document.createElement('a'); a.href=b._urls[k]; a.download=name; document.body.appendChild(a); a.click(); a.remove();
+}
+
+async function mpExportPpt(){
+  const btn=document.getElementById('mp-ppt'); const old=btn.innerHTML;
+  try{
+    let list=mpFiltered();
+    if(!list.length){ btn.textContent='没有可导出的学校'; setTimeout(()=>btn.innerHTML=old,2000); return; }
     btn.disabled=true; btn.textContent='⏳ 生成中…';
     await mpLoadPptx();
     list=mpSortForExport(list); list.forEach((i,n)=>i._n=n+1);
@@ -3332,14 +3380,14 @@ async function mpExportPpt(){
     else { const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),4000); }
     btn.textContent='✅ 已导出';
   }catch(e){ btn.textContent='导出失败：'+((e&&e.message)||e); }
-  finally{ btn.disabled=false; setTimeout(()=>btn.textContent=old,2500); }
+  finally{ btn.disabled=false; setTimeout(()=>btn.innerHTML=old,2500); }
 }
 
 async function mpExportPdf(){
-  const btn=document.getElementById('mp-pdf'); const old=btn.textContent;
+  const btn=document.getElementById('mp-pdf'); const old=btn.innerHTML;
   try{
     let list=mpFiltered();
-    if(!list.length){ btn.textContent='没有可导出的学校'; setTimeout(()=>btn.textContent=old,2000); return; }
+    if(!list.length){ btn.textContent='没有可导出的学校'; setTimeout(()=>btn.innerHTML=old,2000); return; }
     btn.textContent='⏳ 生成中…'; btn.disabled=true;
     await mpLoadJsPDF();
     list = mpNearRes ? list.slice().sort((a,b)=>mpNearRes[a.idx].sec-mpNearRes[b.idx].sec)
@@ -3356,7 +3404,7 @@ async function mpExportPdf(){
     else doc.save(name);
     btn.textContent='✅ 已导出';
   }catch(e){ btn.textContent='导出失败：'+((e&&e.message)||e); }
-  finally{ btn.disabled=false; setTimeout(()=>btn.textContent=old,2500); }
+  finally{ btn.disabled=false; setTimeout(()=>btn.innerHTML=old,2500); }
 }
 
 function mpDefaultScope(){
