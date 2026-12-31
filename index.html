@@ -901,6 +901,7 @@ a.dtv-link:hover{text-decoration:underline;}
 .mp-top{display:flex;align-items:center;gap:12px;padding:10px 16px;background:var(--ink);color:#fff;border-bottom:2px solid var(--gold);flex:none;}
 .mp-top button{padding:7px 12px;min-height:36px;border:1px solid rgba(255,255,255,.25);background:transparent;color:#fff;border-radius:7px;cursor:pointer;font-size:.82rem;}
 .mp-top h2{margin:0;font-size:1.05rem;color:var(--gold);font-weight:600;}
+.mp-top .mp-pdf{border-color:var(--gold);color:var(--gold);font-weight:600;}
 .mp-top .mp-cnt{margin-left:auto;font-size:.8rem;color:rgba(255,255,255,.7);}
 .mp-top .mp-cnt b{color:var(--gold);font-size:1rem;}
 .mp-body{flex:1;display:flex;min-height:0;}
@@ -1144,6 +1145,7 @@ a.dtv-link:hover{text-decoration:underline;}
     <button onclick="closeMapPage()">← 返回列表</button>
     <h2>🗺 学校地图</h2>
     <span class="mp-cnt">地图上 <b id="mp-n">0</b> 所</span>
+    <button class="mp-pdf" id="mp-pdf" onclick="mpExportPdf()">📄 导出 PDF</button>
   </div>
   <div class="mp-body">
     <div class="mp-side" id="mp-side">
@@ -1169,7 +1171,7 @@ a.dtv-link:hover{text-decoration:underline;}
         <div class="mp-chips" id="mp-ge"></div>
         <select id="mp-state" onchange="mpRender(true)"><option value="">所在州（全部）</option></select>
         <div class="mp-row">
-          <label><input type="checkbox" id="mp-sync" onchange="mpRender(true)"> 只看主页面筛选结果</label>
+          <select id="mp-scope" onchange="mpRender(true)" style="flex:1;min-width:0;width:auto"><option value="all">全部学校</option><option value="filter">主页面筛选结果</option><option value="picked">已勾选的学校</option></select>
           <button class="mp-lstbtn" onclick="document.getElementById('mp-side').classList.toggle('list')">列表</button>
           <button onclick="mpReset()">重置</button>
         </div>
@@ -2911,12 +2913,12 @@ function mpChips(){
 function mpTog(t,k){ const S=t==='reg'?mpSelReg:mpSelGe; S.has(k)?S.delete(k):S.add(k); mpChips(); mpRender(true); }
 let mpSearchT=null;
 function mpSearch(){ clearTimeout(mpSearchT); mpSearchT=setTimeout(()=>mpRender(true),300); }
-function mpReset(){ mpClearNear(true); mpSelReg.clear(); mpSelGe.clear(); document.getElementById('mp-q').value=''; document.getElementById('mp-state').value=''; document.getElementById('mp-sync').checked=false; mpChips(); mpRender(true); }
+function mpReset(){ mpClearNear(true); mpSelReg.clear(); mpSelGe.clear(); document.getElementById('mp-q').value=''; document.getElementById('mp-state').value=''; document.getElementById('mp-scope').value='all'; mpChips(); mpRender(true); }
 function mpFiltered(){
   const q=document.getElementById('mp-q').value.trim().toLowerCase();
   const st=document.getElementById('mp-state').value;
-  const sync=document.getElementById('mp-sync').checked;
-  const main=sync?new Set(SCHOOLS.filter(matchFilters)):null;
+  const scope=document.getElementById('mp-scope').value;
+  const main=scope==='filter'?new Set(SCHOOLS.filter(matchFilters)):scope==='picked'?new Set(SCHOOLS.filter(s=>selected.has(s['学校名称(School Name）']))):null;
   return mpItems.filter(i=>{
     if(mpSelReg.size&&!mpSelReg.has(i.reg))return false;
     if(mpSelGe.size&&!mpSelGe.has(i.ge))return false;
@@ -3062,7 +3064,145 @@ async function mpNear(){
   mpRender(true);
 }
 
+
+// ── 地图页导出 PDF（自绘地图 + 学校编号/名称 + 学校清单）──
+function mpLoadJsPDF(){
+  if(window.jspdf) return Promise.resolve();
+  return new Promise((res,rej)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';s.onload=res;s.onerror=()=>rej(new Error('PDF 组件加载失败，请检查网络'));document.head.appendChild(s);});
+}
+const MP_FONT="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC','Noto Sans CJK SC',sans-serif";
+function mpScopeLabel(){
+  const parts=[]; const sc=document.getElementById('mp-scope');
+  if(sc.value!=='all') parts.push(sc.options[sc.selectedIndex].textContent.replace(/（\d+所）/,''));
+  if(mpSelReg.size) parts.push([...mpSelReg].join('/'));
+  if(mpSelGe.size) parts.push([...mpSelGe].join('/'));
+  const st=document.getElementById('mp-state').value; if(st) parts.push(st);
+  const q=document.getElementById('mp-q').value.trim(); if(q) parts.push('关键词：'+q);
+  if(mpOrigin) parts.push('出发地：'+mpOrigin.label+' · 驾车 '+document.getElementById('mp-hr').value+' 小时内');
+  return parts.join('  ·  ');
+}
+function mpDrawMapCanvas(list,W,H){
+  const cv=document.createElement('canvas'); cv.width=W; cv.height=H; const g=cv.getContext('2d');
+  g.fillStyle='#ffffff'; g.fillRect(0,0,W,H);
+  // 标题
+  const today=new Date(); const ds=today.getFullYear()+'-'+String(today.getMonth()+1).padStart(2,'0')+'-'+String(today.getDate()).padStart(2,'0');
+  g.fillStyle='#1a1a2e'; g.fillRect(0,0,W,120);
+  g.fillStyle='#c9a84c'; g.font=`bold 46px ${MP_FONT}`; g.textBaseline='middle'; g.fillText('学校地图 · '+list.length+' 所',50,48);
+  g.fillStyle='rgba(255,255,255,.75)'; g.font=`26px ${MP_FONT}`; g.fillText((mpScopeLabel()||'全部学校')+'    '+ds,50,94);
+  const top=140, M=40, mw=W-2*M, mh=H-top-M;
+  // 范围
+  let pts=list.map(i=>[i.lat,i.lng]); if(mpOrigin) pts.push([mpOrigin.lat,mpOrigin.lng]);
+  const main=pts.filter(p=>p[0]>24&&p[0]<50&&p[1]>-126); if(main.length) pts=main;
+  if(!pts.length) pts=[[39.5,-96]];
+  let la0=Math.min(...pts.map(p=>p[0])),la1=Math.max(...pts.map(p=>p[0])),lo0=Math.min(...pts.map(p=>p[1])),lo1=Math.max(...pts.map(p=>p[1]));
+  const minSpan=1.2; if(la1-la0<minSpan){const c=(la0+la1)/2;la0=c-minSpan/2;la1=c+minSpan/2;} if(lo1-lo0<minSpan*1.3){const c=(lo0+lo1)/2;lo0=c-minSpan*.65;lo1=c+minSpan*.65;}
+  const padLa=(la1-la0)*.12, padLo=(lo1-lo0)*.12; la0-=padLa;la1+=padLa;lo0-=padLo;lo1+=padLo;
+  const k=Math.cos(((la0+la1)/2)*Math.PI/180);
+  let sx=mw/((lo1-lo0)*k), sy=mh/(la1-la0), s=Math.min(sx,sy);
+  const cx=(lo0+lo1)/2, cy=(la0+la1)/2;
+  const X=lng=>M+mw/2+(lng-cx)*k*s, Y=lat=>top+mh/2-(lat-cy)*s;
+  g.save(); g.beginPath(); g.rect(M,top,mw,mh); g.clip();
+  g.fillStyle='#dfe8ee'; g.fillRect(M,top,mw,mh);
+  // 州界
+  const span=la1-la0;
+  g.lineWidth=2; g.strokeStyle='#9fb2c1'; g.fillStyle='#f7f5ef';
+  const stLabels=[];
+  US_STATES_GEO.features.forEach(f=>{
+    const polys=f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates;
+    let big=null,bigN=0;
+    g.beginPath();
+    polys.forEach(poly=>poly.forEach(ring=>{ ring.forEach((p,j)=>{const x=X(p[0]),y=Y(p[1]); j?g.lineTo(x,y):g.moveTo(x,y);}); g.closePath(); if(ring.length>bigN){bigN=ring.length;big=ring;} }));
+    g.fill('evenodd'); g.stroke();
+    if(big&&span<18){ let a0=1e9,a1=-1e9,b0=1e9,b1=-1e9; big.forEach(p=>{a0=Math.min(a0,p[0]);a1=Math.max(a1,p[0]);b0=Math.min(b0,p[1]);b1=Math.max(b1,p[1]);}); stLabels.push([f.properties.n,X((a0+a1)/2),Y((b0+b1)/2)]); }
+  });
+  g.fillStyle='rgba(110,125,140,.55)'; g.font=`${span<6?30:24}px ${MP_FONT}`; g.textAlign='center';
+  stLabels.forEach(([n,x,y])=>g.fillText(n,x,y));
+  g.textAlign='left';
+  const placed=[]; const hit=r=>placed.some(q=>r[0]<q[2]&&r[2]>q[0]&&r[1]<q[3]&&r[3]>q[1]);
+  const inMap=(x,y)=>x>M&&x<M+mw&&y>top&&y<top+mh;
+  // 参考城市（机场）
+  g.font=`22px ${MP_FONT}`;
+  MP_AIRPORTS.forEach(a=>{const x=X(a[2]),y=Y(a[1]); if(!inMap(x,y))return; g.fillStyle='#6b7785'; g.fillRect(x-6,y-6,12,12); const t=a[0].split(' ')[0]; const w=g.measureText(t).width; const r=[x+10,y-14,x+14+w,y+14]; if(!hit(r)){g.fillText(t,x+12,y); placed.push(r);} placed.push([x-7,y-7,x+7,y+7]);});
+  // 出发地
+  if(mpOrigin){const x=X(mpOrigin.lng),y=Y(mpOrigin.lat); g.fillStyle='#d1495b'; g.beginPath(); for(let j=0;j<10;j++){const ang=-Math.PI/2+j*Math.PI/5, rr=j%2?11:26; g.lineTo(x+rr*Math.cos(ang),y+rr*Math.sin(ang));} g.closePath(); g.fill(); g.strokeStyle='#fff'; g.lineWidth=3; g.stroke(); placed.push([x-28,y-28,x+28,y+28]); g.font=`bold 26px ${MP_FONT}`; g.fillStyle='#d1495b'; const t='出发地：'+mpOrigin.label; const r=[x+30,y-16,x+34+g.measureText(t).width,y+16]; if(!hit(r)){g.fillText(t,x+32,y);placed.push(r);}}
+  // 学校点
+  const R=list.length>60?14:18;
+  list.forEach((i,n)=>{ i._x=X(i.lng); i._y=Y(i.lat); i._n=n+1; placed.push([i._x-R,i._y-R,i._x+R,i._y+R]); });
+  list.forEach(i=>{ if(!inMap(i._x,i._y))return; g.beginPath(); g.arc(i._x,i._y,R,0,7); g.fillStyle=mpColor(i.reg); g.fill(); g.lineWidth=3; g.strokeStyle='#fff'; g.stroke(); g.fillStyle='#fff'; g.font=`bold ${String(i._n).length>2?R-2:R}px ${MP_FONT}`; g.textAlign='center'; g.fillText(i._n,i._x,i._y+1); g.textAlign='left'; });
+  // 名称标签（放不下时只留编号，名称见清单）
+  const lf=list.length>60?20:24; g.font=`${lf}px ${MP_FONT}`;
+  list.forEach(i=>{ if(!inMap(i._x,i._y))return; const t=T(i.s,'学校名称(中文）')||T(i.s,'学校名称(School Name）'); const w=g.measureText(t).width, hh=lf+6;
+    const opts=[[i._x+R+4,i._y-hh/2],[i._x-R-4-w,i._y-hh/2],[i._x-w/2,i._y-R-4-hh],[i._x-w/2,i._y+R+4]];
+    for(const [x,y] of opts){ const r=[x-3,y,x+w+3,y+hh]; if(r[0]>M&&r[2]<M+mw&&r[1]>top&&r[3]<top+mh&&!hit(r)){ g.fillStyle='rgba(255,255,255,.85)'; g.fillRect(r[0],r[1],r[2]-r[0],r[3]-r[1]); g.fillStyle='#1a1a2e'; g.fillText(t,x,y+hh/2+1); placed.push(r); break; } }
+  });
+  g.restore();
+  // 图例
+  const regs=MP_REGIONS.filter(r=>list.some(i=>i.reg===r.k));
+  if(regs.length){ g.font=`24px ${MP_FONT}`; const lw=230, lh=regs.length*38+20; const lx=M+16, ly=top+mh-lh-16; g.fillStyle='rgba(255,255,255,.95)'; g.fillRect(lx,ly,lw,lh); g.strokeStyle='#ccc'; g.lineWidth=1; g.strokeRect(lx,ly,lw,lh); regs.forEach((r,j)=>{ g.beginPath(); g.arc(lx+26,ly+30+j*38,10,0,7); g.fillStyle=r.c; g.fill(); g.fillStyle='#333'; g.fillText(r.k,lx+46,ly+31+j*38); }); }
+  g.strokeStyle='#ccc'; g.lineWidth=2; g.strokeRect(M,top,mw,mh);
+  return cv;
+}
+function mpDrawListCanvases(list,W,H){
+  const pages=[], rowH=62, top=150, per=Math.floor((H-top-60)/rowH);
+  const near=!!mpNearRes;
+  const cols=near?[['#',70],['学校',1060],['州',110],['区域',200],['城市',380],['车程',480]]:[['#',70],['学校',1160],['州',120],['区域',220],['城市',710]];
+  for(let p=0;p*per<list.length;p++){
+    const cv=document.createElement('canvas'); cv.width=W; cv.height=H; const g=cv.getContext('2d');
+    g.fillStyle='#fff'; g.fillRect(0,0,W,H); g.textBaseline='middle';
+    g.fillStyle='#1a1a2e'; g.font=`bold 40px ${MP_FONT}`; g.fillText('学校清单（编号对应地图）',50,60);
+    g.fillStyle='#888'; g.font=`24px ${MP_FONT}`; g.fillText('第 '+(p+1)+' / '+Math.ceil(list.length/per)+' 页',W-240,60);
+    let x=50; g.fillStyle='#1a1a2e'; g.fillRect(40,top-50,W-80,50); g.fillStyle='#c9a84c'; g.font=`bold 26px ${MP_FONT}`;
+    cols.forEach(([t,w])=>{g.fillText(t,x,top-25); x+=w;});
+    list.slice(p*per,(p+1)*per).forEach((i,j)=>{
+      const y=top+j*rowH; if(j%2){g.fillStyle='#faf8f3'; g.fillRect(40,y,W-80,rowH);}
+      const d=near&&mpNearRes[i.idx];
+      const cn=T(i.s,'学校名称(中文）'), en=T(i.s,'学校名称(School Name）');
+      const city=(T(i.s,'城市')||'').split(/[,，]/)[0];
+      const vals=[String(i._n||''),null,i.st,i.reg,city].concat(near?[d?(d.time+' · '+d.dist+(d.est?'（估算）':'')):'']:[]);
+      let xx=50;
+      cols.forEach(([t,w],c)=>{
+        if(c===0){ g.beginPath(); g.arc(xx+18,y+rowH/2,17,0,7); g.fillStyle=mpColor(i.reg); g.fill(); g.fillStyle='#fff'; g.font=`bold 20px ${MP_FONT}`; g.textAlign='center'; g.fillText(vals[0],xx+18,y+rowH/2+1); g.textAlign='left'; }
+        else if(c===1){ g.fillStyle='#1a1a2e'; g.font=`bold 26px ${MP_FONT}`; const a=cn||en; g.fillText(a,xx,y+rowH/2); if(cn){ const aw=g.measureText(a).width; g.fillStyle='#777'; g.font=`22px ${MP_FONT}`; let e=en; while(g.measureText(e).width>w-aw-40&&e.length>4) e=e.slice(0,-2); if(e!==en) e+='…'; g.fillText(e,xx+aw+16,y+rowH/2+1);} }
+        else { g.fillStyle='#333'; g.font=`24px ${MP_FONT}`; let v=vals[c]||''; while(g.measureText(v).width>w-20&&v.length>2) v=v.slice(0,-1); g.fillText(v,xx,y+rowH/2); }
+        xx+=w;
+      });
+      g.strokeStyle='#eee'; g.lineWidth=1; g.beginPath(); g.moveTo(40,y+rowH); g.lineTo(W-40,y+rowH); g.stroke();
+    });
+    pages.push(cv);
+  }
+  return pages;
+}
+async function mpExportPdf(){
+  const btn=document.getElementById('mp-pdf'); const old=btn.textContent;
+  try{
+    let list=mpFiltered();
+    if(!list.length){ btn.textContent='没有可导出的学校'; setTimeout(()=>btn.textContent=old,2000); return; }
+    btn.textContent='⏳ 生成中…'; btn.disabled=true;
+    await mpLoadJsPDF();
+    list = mpNearRes ? list.slice().sort((a,b)=>mpNearRes[a.idx].sec-mpNearRes[b.idx].sec)
+                     : list.slice().sort((a,b)=>(a.st+T(a.s,'学校名称(School Name）')).localeCompare(b.st+T(b.s,'学校名称(School Name）')));
+    const W=2400,H=1697;
+    const pages=[mpDrawMapCanvas(list,W,H)].concat(mpDrawListCanvases(list,W,H));
+    const doc=new jspdf.jsPDF({orientation:'landscape',unit:'mm',format:'a4',compress:true});
+    pages.forEach((cv,i)=>{ if(i) doc.addPage(); doc.addImage(cv.toDataURL('image/jpeg',0.92),'JPEG',0,0,297,210); });
+    const d=new Date(); const name=`学校地图_${list.length}所_${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}.pdf`;
+    if(typeof claudeSave==='function') await claudeSave(name, doc.output('blob'));
+    else doc.save(name);
+    btn.textContent='✅ 已导出';
+  }catch(e){ btn.textContent='导出失败：'+((e&&e.message)||e); }
+  finally{ btn.disabled=false; setTimeout(()=>btn.textContent=old,2500); }
+}
+
+function mpDefaultScope(){
+  const sc=document.getElementById('mp-scope'); if(!sc) return;
+  const nf=SCHOOLS.filter(matchFilters).length;
+  const opt=[...sc.options];
+  opt[1].textContent='主页面筛选结果（'+nf+'所）'; opt[2].textContent='已勾选的学校（'+selected.size+'所）';
+  // 主页面有筛选时，地图自动只显示筛选结果
+  sc.value = nf<SCHOOLS.length ? 'filter' : 'all';
+}
 async function openMapPage(){
+  mpDefaultScope();
   const pg=document.getElementById('map-page'); pg.classList.add('open'); pg.setAttribute('aria-hidden','false');
   if(location.hash!=='#map'){ try{ history.replaceState(null,'','#map'); }catch(e){ location.hash='map'; } }
   if(mpMap){ setTimeout(()=>mpMap.invalidateSize(),50); mpRender(); return; }
