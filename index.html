@@ -3191,7 +3191,7 @@ async function mpDrawMapCanvas(list,W,H,opt){
   // 名称标签：8 个方向轮流尝试，放不下只留编号
   const lf=sub.length>60?20:24; g.font=`${lf}px ${MP_FONT}`;
   const noLabel=[];
-  pts.forEach(p=>{ const t=T(p.i.s,'学校名称(中文）')||T(p.i.s,'学校名称(School Name）'); const w=g.measureText(t).width, hh=lf+6;
+  pts.forEach(p=>{ const t=(T(p.i.s,'学校名称(School Name）')||T(p.i.s,'学校名称(中文）')).replace(/\s+/g,' ').trim(); const w=g.measureText(t).width, hh=lf+6;
     const o=R+5, opts=[[p.x+o,p.y-hh/2],[p.x-o-w,p.y-hh/2],[p.x-w/2,p.y-o-hh],[p.x-w/2,p.y+o],[p.x+o*.7,p.y-o-hh*.6],[p.x-o*.7-w,p.y-o-hh*.6],[p.x+o*.7,p.y+o*.6],[p.x-o*.7-w,p.y+o*.6]];
     let ok=false;
     for(const [x,y] of opts){ const r=[x-3,y,x+w+3,y+hh]; if(r[0]>M&&r[2]<M+mw&&r[1]>top&&r[3]<top+mh&&!hit(r)){ if(opt.collect) shapes.labels.push({t,x:r[0],y:r[1],w:r[2]-r[0],h:r[3]-r[1],fs:lf}); else { g.fillStyle='rgba(255,255,255,.88)'; g.fillRect(r[0],r[1],r[2]-r[0],r[3]-r[1]); g.fillStyle='#1a1a2e'; g.fillText(t,x,y+hh/2+1); } placed.push(r); ok=true; break; } }
@@ -3226,7 +3226,7 @@ function mpDenseClusters(res){
 function mpDrawListCanvases(list,W,H){
   const pages=[], rowH=62, top=150, per=Math.floor((H-top-60)/rowH);
   const near=!!mpNearRes;
-  const cols=near?[['#',70],['学校',1060],['州',110],['区域',200],['城市',380],['车程',480]]:[['#',70],['学校',1160],['州',120],['区域',220],['城市',710]];
+  const cols=near?[['#',70],['学校',1000],['州',100],['区域',190],['临近城市',480],['车程',400]]:[['#',70],['学校',1100],['州',110],['区域',200],['临近城市',800]];
   for(let p=0;p*per<list.length;p++){
     const cv=document.createElement('canvas'); cv.width=W; cv.height=H; const g=cv.getContext('2d');
     g.fillStyle='#fff'; g.fillRect(0,0,W,H); g.textBaseline='middle';
@@ -3238,13 +3238,13 @@ function mpDrawListCanvases(list,W,H){
       const y=top+j*rowH; if(j%2){g.fillStyle='#faf8f3'; g.fillRect(40,y,W-80,rowH);}
       const d=near&&mpNearRes[i.idx];
       const cn=T(i.s,'学校名称(中文）'), en=T(i.s,'学校名称(School Name）');
-      const city=(T(i.s,'城市')||'').split(/[,，]/)[0];
+      const city=mpNearCity(i.s);
       const vals=[String(i._n||''),null,i.st,i.reg,city].concat(near?[d?(d.time+' · '+d.dist+(d.est?'（估算）':'')):'']:[]);
       let xx=50;
       cols.forEach(([t,w],c)=>{
         if(c===0){ g.beginPath(); g.arc(xx+18,y+rowH/2,17,0,7); g.fillStyle=mpColor(i.reg); g.fill(); g.fillStyle='#fff'; g.font=`bold 20px ${MP_FONT}`; g.textAlign='center'; g.fillText(vals[0],xx+18,y+rowH/2+1); g.textAlign='left'; }
-        else if(c===1){ g.fillStyle='#1a1a2e'; g.font=`bold 26px ${MP_FONT}`; const a=cn||en; g.fillText(a,xx,y+rowH/2); if(cn){ const aw=g.measureText(a).width; g.fillStyle='#777'; g.font=`22px ${MP_FONT}`; let e=en; while(g.measureText(e).width>w-aw-40&&e.length>4) e=e.slice(0,-2); if(e!==en) e+='…'; g.fillText(e,xx+aw+16,y+rowH/2+1);} }
-        else { g.fillStyle='#333'; g.font=`24px ${MP_FONT}`; let v=vals[c]||''; while(g.measureText(v).width>w-20&&v.length>2) v=v.slice(0,-1); g.fillText(v,xx,y+rowH/2); }
+        else if(c===1){ g.fillStyle='#1a1a2e'; g.font=`bold 26px ${MP_FONT}`; const a=(en||cn).replace(/\s+/g,' ').trim(); g.fillText(a,xx,y+rowH/2); if(en&&cn){ const aw=g.measureText(a).width; g.fillStyle='#777'; g.font=`22px ${MP_FONT}`; let e=cn; while(g.measureText(e).width>w-aw-40&&e.length>4) e=e.slice(0,-2); if(e!==cn) e+='…'; g.fillText(e,xx+aw+16,y+rowH/2+1);} }
+        else { g.fillStyle='#333'; g.font=`24px ${MP_FONT}`; let v=vals[c]||''; const v0=v; while(g.measureText(v).width>w-20&&v.length>2) v=v.slice(0,-1); if(v!==v0) v=v.slice(0,-1)+'…'; g.fillText(v,xx,y+rowH/2); }
         xx+=w;
       });
       g.strokeStyle='#eee'; g.lineWidth=1; g.beginPath(); g.moveTo(40,y+rowH); g.lineTo(W-40,y+rowH); g.stroke();
@@ -3282,6 +3282,7 @@ function mpSortForExport(list){
 }
 
 // 导出图片：总图、局部图、清单拼成长图（每张最多 10 页，避免手机浏览器画布超限），弹出预览，手机可长按保存
+function mpNearCity(s){ return (T(s,'临近城市(Nearby City)')||'').split(/\n/).map(x=>x.trim()).filter(Boolean)[0]?.replace(/[；;。，,\s]+$/,'')||''; }
 async function mpExportImg(){
   const btn=document.getElementById('mp-img'); const old=btn.innerHTML;
   try{
@@ -3353,15 +3354,15 @@ async function mpExportPpt(){
       // 学校圆点：每个都是独立图形，鼠标停留显示完整校名，点击跳到清单
       m.shapes.markers.forEach(mk=>{
         const i=mk.i, cn=T(i.s,'学校名称(中文）'), en=T(i.s,'学校名称(School Name）');
-        const tip=(cn?cn+' ':'')+en+(mpNearRes&&mpNearRes[i.idx]?'｜车程 '+mpNearRes[i.idx].time+' · '+mpNearRes[i.idx].dist:'');
+        const tip=en+(cn?' '+cn:'')+(mpNearRes&&mpNearRes[i.idx]?'｜车程 '+mpNearRes[i.idx].time+' · '+mpNearRes[i.idx].dist:'');
         const per=14, slideNo=listSlideStart+Math.floor((i._n-1)/per);
         sl.addText(String(i._n),{shape:pptx.ShapeType.ellipse,x:mk.x*k-R,y:mk.y*k-R,w:2*R,h:2*R,fill:{color:mpColor(i.reg).replace('#','')},line:{color:'FFFFFF',width:1.5},color:'FFFFFF',bold:true,fontFace:'Arial',fontSize:String(i._n).length>2?7:9,align:'center',valign:'middle',margin:0,wrap:false,hyperlink:{slide:slideNo,tooltip:tip}});
       });
     });
     // 学校清单（可编辑表格）
     const near=!!mpNearRes, per=14;
-    const head=['#','学校（中文）','School Name','州','区域','城市'].concat(near?['车程']:[]);
-    const colW=near?[0.4,2.2,3.0,0.5,1.0,1.4,2.0]:[0.4,2.6,3.9,0.6,1.1,1.9];
+    const head=['#','School Name','学校（中文）','州','区域','临近城市'].concat(near?['车程']:[]);
+    const colW=near?[0.4,3.0,1.9,0.5,0.9,2.0,1.39]:[0.4,3.6,2.3,0.6,1.0,2.19];
     for(let p=0;p*per<list.length;p++){
       const sl=pptx.addSlide();
       sl.addText('学校清单（编号对应地图）',{x:0.4,y:0.25,w:8,h:0.5,fontFace:FONT,fontSize:20,bold:true,color:'1A1A2E'});
@@ -3369,7 +3370,7 @@ async function mpExportPpt(){
       const rows=[head.map(t=>({text:t,options:{bold:true,color:'C9A84C',fill:{color:'1A1A2E'}}}))];
       list.slice(p*per,(p+1)*per).forEach((i,j)=>{
         const d=near&&mpNearRes[i.idx];
-        const r=[String(i._n),T(i.s,'学校名称(中文）'),T(i.s,'学校名称(School Name）'),i.st,i.reg,(T(i.s,'城市')||'').split(/[,，]/)[0]].concat(near?[d?(d.time+' · '+d.dist+(d.est?'（估算）':'')):'']:[]);
+        const r=[String(i._n),T(i.s,'学校名称(School Name）'),T(i.s,'学校名称(中文）'),i.st,i.reg,mpNearCity(i.s)].concat(near?[d?(d.time+' · '+d.dist+(d.est?'（估算）':'')):'']:[]);
         rows.push(r.map((t,c)=>({text:t,options:Object.assign({fill:{color:j%2?'FAF8F3':'FFFFFF'}},c===0?{bold:true,color:mpColor(i.reg).replace('#',''),align:'center'}:{})})));
       });
       sl.addTable(rows,{x:0.4,y:0.9,w:SW-0.8,colW,fontFace:FONT,fontSize:10,color:'333333',border:{type:'solid',color:'E5E0D4',pt:0.5},rowH:0.46,valign:'middle'});
