@@ -3081,29 +3081,38 @@ function mpScopeLabel(){
   if(mpOrigin) parts.push('出发地：'+mpOrigin.label+' · 驾车 '+document.getElementById('mp-hr').value+' 小时内');
   return parts.join('  ·  ');
 }
-function mpDrawMapCanvas(list,W,H){
+function mpBoundsOf(pts){
+  let la0=Math.min(...pts.map(p=>p[0])),la1=Math.max(...pts.map(p=>p[0])),lo0=Math.min(...pts.map(p=>p[1])),lo1=Math.max(...pts.map(p=>p[1]));
+  return [la0,la1,lo0,lo1];
+}
+// opt: {sub: 要画的学校, bounds, title, sub2: 副标题, insets:[{b,label}], minSpan}
+function mpDrawMapCanvas(list,W,H,opt){
+  opt=opt||{};
+  const sub=opt.sub||list;
   const cv=document.createElement('canvas'); cv.width=W; cv.height=H; const g=cv.getContext('2d');
   g.fillStyle='#ffffff'; g.fillRect(0,0,W,H);
-  // 标题
   const today=new Date(); const ds=today.getFullYear()+'-'+String(today.getMonth()+1).padStart(2,'0')+'-'+String(today.getDate()).padStart(2,'0');
   g.fillStyle='#1a1a2e'; g.fillRect(0,0,W,120);
-  g.fillStyle='#c9a84c'; g.font=`bold 46px ${MP_FONT}`; g.textBaseline='middle'; g.fillText('学校地图 · '+list.length+' 所',50,48);
-  g.fillStyle='rgba(255,255,255,.75)'; g.font=`26px ${MP_FONT}`; g.fillText((mpScopeLabel()||'全部学校')+'    '+ds,50,94);
+  g.fillStyle='#c9a84c'; g.font=`bold 46px ${MP_FONT}`; g.textBaseline='middle'; g.fillText(opt.title||('学校地图 · '+list.length+' 所'),50,48);
+  g.fillStyle='rgba(255,255,255,.75)'; g.font=`26px ${MP_FONT}`; g.fillText((opt.sub2||mpScopeLabel()||'全部学校')+'    '+ds,50,94);
   const top=140, M=40, mw=W-2*M, mh=H-top-M;
-  // 范围
-  let pts=list.map(i=>[i.lat,i.lng]); if(mpOrigin) pts.push([mpOrigin.lat,mpOrigin.lng]);
-  const main=pts.filter(p=>p[0]>24&&p[0]<50&&p[1]>-126); if(main.length) pts=main;
-  if(!pts.length) pts=[[39.5,-96]];
-  let la0=Math.min(...pts.map(p=>p[0])),la1=Math.max(...pts.map(p=>p[0])),lo0=Math.min(...pts.map(p=>p[1])),lo1=Math.max(...pts.map(p=>p[1]));
-  const minSpan=1.2; if(la1-la0<minSpan){const c=(la0+la1)/2;la0=c-minSpan/2;la1=c+minSpan/2;} if(lo1-lo0<minSpan*1.3){const c=(lo0+lo1)/2;lo0=c-minSpan*.65;lo1=c+minSpan*.65;}
+  let la0,la1,lo0,lo1;
+  if(opt.bounds){ [la0,la1,lo0,lo1]=opt.bounds; }
+  else{
+    let pts=sub.map(i=>[i.lat,i.lng]); if(mpOrigin) pts.push([mpOrigin.lat,mpOrigin.lng]);
+    const main=pts.filter(p=>p[0]>24&&p[0]<50&&p[1]>-126); if(main.length) pts=main;
+    if(!pts.length) pts=[[39.5,-96]];
+    [la0,la1,lo0,lo1]=mpBoundsOf(pts);
+  }
+  const minSpan=opt.minSpan||1.2; if(la1-la0<minSpan){const c=(la0+la1)/2;la0=c-minSpan/2;la1=c+minSpan/2;} if(lo1-lo0<minSpan*1.3){const c=(lo0+lo1)/2;lo0=c-minSpan*.65;lo1=c+minSpan*.65;}
   const padLa=(la1-la0)*.12, padLo=(lo1-lo0)*.12; la0-=padLa;la1+=padLa;lo0-=padLo;lo1+=padLo;
   const k=Math.cos(((la0+la1)/2)*Math.PI/180);
-  let sx=mw/((lo1-lo0)*k), sy=mh/(la1-la0), s=Math.min(sx,sy);
+  const s=Math.min(mw/((lo1-lo0)*k), mh/(la1-la0));
   const cx=(lo0+lo1)/2, cy=(la0+la1)/2;
   const X=lng=>M+mw/2+(lng-cx)*k*s, Y=lat=>top+mh/2-(lat-cy)*s;
+  const unX=x=>cx+(x-M-mw/2)/(k*s), unY=y=>cy-(y-top-mh/2)/s;
   g.save(); g.beginPath(); g.rect(M,top,mw,mh); g.clip();
   g.fillStyle='#dfe8ee'; g.fillRect(M,top,mw,mh);
-  // 州界
   const span=la1-la0;
   g.lineWidth=2; g.strokeStyle='#9fb2c1'; g.fillStyle='#f7f5ef';
   const stLabels=[];
@@ -3115,32 +3124,67 @@ function mpDrawMapCanvas(list,W,H){
     g.fill('evenodd'); g.stroke();
     if(big&&span<18){ let a0=1e9,a1=-1e9,b0=1e9,b1=-1e9; big.forEach(p=>{a0=Math.min(a0,p[0]);a1=Math.max(a1,p[0]);b0=Math.min(b0,p[1]);b1=Math.max(b1,p[1]);}); stLabels.push([f.properties.n,X((a0+a1)/2),Y((b0+b1)/2)]); }
   });
-  g.fillStyle='rgba(110,125,140,.55)'; g.font=`${span<6?30:24}px ${MP_FONT}`; g.textAlign='center';
+  g.fillStyle='rgba(110,125,140,.45)'; g.font=`${span<6?30:24}px ${MP_FONT}`; g.textAlign='center';
   stLabels.forEach(([n,x,y])=>g.fillText(n,x,y));
   g.textAlign='left';
   const placed=[]; const hit=r=>placed.some(q=>r[0]<q[2]&&r[2]>q[0]&&r[1]<q[3]&&r[3]>q[1]);
   const inMap=(x,y)=>x>M&&x<M+mw&&y>top&&y<top+mh;
+  // 局部放大范围框
+  (opt.insets||[]).forEach(ins=>{ const [a0,a1,b0,b1]=ins.b; const x0=X(b0),x1=X(b1),y0=Y(a1),y1=Y(a0); g.setLineDash([12,8]); g.strokeStyle='#1a1a2e'; g.lineWidth=3; g.strokeRect(x0,y0,x1-x0,y1-y0); g.setLineDash([]); g.font=`bold 26px ${MP_FONT}`; const t='局部图 '+ins.label; const w=g.measureText(t).width; g.fillStyle='#1a1a2e'; g.fillRect(x0,y0-38,w+20,36); g.fillStyle='#c9a84c'; g.fillText(t,x0+10,y0-19); placed.push([x0,y0-38,x0+w+20,y0]); });
+  // 学校点：先算真实位置，再把重叠的圆点推开（引线连回真实位置）
+  const R=sub.length>60?14:18, GAP=4;
+  const pts=sub.filter(i=>inMap(X(i.lng),Y(i.lat))).map(i=>({i,ox:X(i.lng),oy:Y(i.lat),x:X(i.lng),y:Y(i.lat)}));
+  for(let it=0;it<160;it++){
+    let moved=false;
+    for(let a=0;a<pts.length;a++)for(let b=a+1;b<pts.length;b++){
+      const p=pts[a],q=pts[b]; let dx=q.x-p.x, dy=q.y-p.y; let d=Math.hypot(dx,dy); const need=2*R+GAP;
+      if(d<need){ if(d<0.01){ const ang=(a*2.399)%6.283; dx=Math.cos(ang); dy=Math.sin(ang); d=1; } const push=(need-d)/2; p.x-=dx/d*push; p.y-=dy/d*push; q.x+=dx/d*push; q.y+=dy/d*push; moved=true; }
+    }
+    pts.forEach(p=>{ p.x+=(p.ox-p.x)*0.02; p.y+=(p.oy-p.y)*0.02; });
+    if(!moved&&it>10) break;
+  }
   // 参考城市（机场）
   g.font=`22px ${MP_FONT}`;
-  MP_AIRPORTS.forEach(a=>{const x=X(a[2]),y=Y(a[1]); if(!inMap(x,y))return; g.fillStyle='#6b7785'; g.fillRect(x-6,y-6,12,12); const t=a[0].split(' ')[0]; const w=g.measureText(t).width; const r=[x+10,y-14,x+14+w,y+14]; if(!hit(r)){g.fillText(t,x+12,y); placed.push(r);} placed.push([x-7,y-7,x+7,y+7]);});
-  // 出发地
-  if(mpOrigin){const x=X(mpOrigin.lng),y=Y(mpOrigin.lat); g.fillStyle='#d1495b'; g.beginPath(); for(let j=0;j<10;j++){const ang=-Math.PI/2+j*Math.PI/5, rr=j%2?11:26; g.lineTo(x+rr*Math.cos(ang),y+rr*Math.sin(ang));} g.closePath(); g.fill(); g.strokeStyle='#fff'; g.lineWidth=3; g.stroke(); placed.push([x-28,y-28,x+28,y+28]); g.font=`bold 26px ${MP_FONT}`; g.fillStyle='#d1495b'; const t='出发地：'+mpOrigin.label; const r=[x+30,y-16,x+34+g.measureText(t).width,y+16]; if(!hit(r)){g.fillText(t,x+32,y);placed.push(r);}}
-  // 学校点
-  const R=list.length>60?14:18;
-  list.forEach((i,n)=>{ i._x=X(i.lng); i._y=Y(i.lat); i._n=n+1; placed.push([i._x-R,i._y-R,i._x+R,i._y+R]); });
-  list.forEach(i=>{ if(!inMap(i._x,i._y))return; g.beginPath(); g.arc(i._x,i._y,R,0,7); g.fillStyle=mpColor(i.reg); g.fill(); g.lineWidth=3; g.strokeStyle='#fff'; g.stroke(); g.fillStyle='#fff'; g.font=`bold ${String(i._n).length>2?R-2:R}px ${MP_FONT}`; g.textAlign='center'; g.fillText(i._n,i._x,i._y+1); g.textAlign='left'; });
-  // 名称标签（放不下时只留编号，名称见清单）
-  const lf=list.length>60?20:24; g.font=`${lf}px ${MP_FONT}`;
-  list.forEach(i=>{ if(!inMap(i._x,i._y))return; const t=T(i.s,'学校名称(中文）')||T(i.s,'学校名称(School Name）'); const w=g.measureText(t).width, hh=lf+6;
-    const opts=[[i._x+R+4,i._y-hh/2],[i._x-R-4-w,i._y-hh/2],[i._x-w/2,i._y-R-4-hh],[i._x-w/2,i._y+R+4]];
-    for(const [x,y] of opts){ const r=[x-3,y,x+w+3,y+hh]; if(r[0]>M&&r[2]<M+mw&&r[1]>top&&r[3]<top+mh&&!hit(r)){ g.fillStyle='rgba(255,255,255,.85)'; g.fillRect(r[0],r[1],r[2]-r[0],r[3]-r[1]); g.fillStyle='#1a1a2e'; g.fillText(t,x,y+hh/2+1); placed.push(r); break; } }
+  pts.forEach(p=>placed.push([p.x-R-2,p.y-R-2,p.x+R+2,p.y+R+2]));
+  MP_AIRPORTS.forEach(a=>{const x=X(a[2]),y=Y(a[1]); if(!inMap(x,y))return; g.fillStyle='#6b7785'; g.fillRect(x-6,y-6,12,12); const t=a[0].split(' ')[0]; const w=g.measureText(t).width; const r=[x+10,y-14,x+14+w,y+14]; if(!hit(r)){g.fillText(t,x+12,y); placed.push(r);} });
+  if(mpOrigin){const x=X(mpOrigin.lng),y=Y(mpOrigin.lat); if(inMap(x,y)){ g.fillStyle='#d1495b'; g.beginPath(); for(let j=0;j<10;j++){const ang=-Math.PI/2+j*Math.PI/5, rr=j%2?11:26; g.lineTo(x+rr*Math.cos(ang),y+rr*Math.sin(ang));} g.closePath(); g.fill(); g.strokeStyle='#fff'; g.lineWidth=3; g.stroke(); placed.push([x-28,y-28,x+28,y+28]); g.font=`bold 26px ${MP_FONT}`; g.fillStyle='#d1495b'; const t='出发地：'+mpOrigin.label; const r=[x+30,y-16,x+34+g.measureText(t).width,y+16]; if(!hit(r)){g.fillText(t,x+32,y);placed.push(r);}}}
+  // 引线 + 真实位置小点
+  pts.forEach(p=>{ if(Math.hypot(p.x-p.ox,p.y-p.oy)>R*0.6){ g.strokeStyle='rgba(26,26,46,.55)'; g.lineWidth=2; g.beginPath(); g.moveTo(p.ox,p.oy); g.lineTo(p.x,p.y); g.stroke(); g.beginPath(); g.arc(p.ox,p.oy,4,0,7); g.fillStyle='#1a1a2e'; g.fill(); } });
+  pts.forEach(p=>{ g.beginPath(); g.arc(p.x,p.y,R,0,7); g.fillStyle=mpColor(p.i.reg); g.fill(); g.lineWidth=3; g.strokeStyle='#fff'; g.stroke(); g.fillStyle='#fff'; g.font=`bold ${String(p.i._n).length>2?R-3:R}px ${MP_FONT}`; g.textAlign='center'; g.fillText(p.i._n,p.x,p.y+1); g.textAlign='left'; });
+  // 名称标签：8 个方向轮流尝试，放不下只留编号
+  const lf=sub.length>60?20:24; g.font=`${lf}px ${MP_FONT}`;
+  const noLabel=[];
+  pts.forEach(p=>{ const t=T(p.i.s,'学校名称(中文）')||T(p.i.s,'学校名称(School Name）'); const w=g.measureText(t).width, hh=lf+6;
+    const o=R+5, opts=[[p.x+o,p.y-hh/2],[p.x-o-w,p.y-hh/2],[p.x-w/2,p.y-o-hh],[p.x-w/2,p.y+o],[p.x+o*.7,p.y-o-hh*.6],[p.x-o*.7-w,p.y-o-hh*.6],[p.x+o*.7,p.y+o*.6],[p.x-o*.7-w,p.y+o*.6]];
+    let ok=false;
+    for(const [x,y] of opts){ const r=[x-3,y,x+w+3,y+hh]; if(r[0]>M&&r[2]<M+mw&&r[1]>top&&r[3]<top+mh&&!hit(r)){ g.fillStyle='rgba(255,255,255,.88)'; g.fillRect(r[0],r[1],r[2]-r[0],r[3]-r[1]); g.fillStyle='#1a1a2e'; g.fillText(t,x,y+hh/2+1); placed.push(r); ok=true; break; } }
+    if(!ok) noLabel.push(p.i);
   });
   g.restore();
-  // 图例
-  const regs=MP_REGIONS.filter(r=>list.some(i=>i.reg===r.k));
+  const regs=MP_REGIONS.filter(r=>sub.some(i=>i.reg===r.k));
   if(regs.length){ g.font=`24px ${MP_FONT}`; const lw=230, lh=regs.length*38+20; const lx=M+16, ly=top+mh-lh-16; g.fillStyle='rgba(255,255,255,.95)'; g.fillRect(lx,ly,lw,lh); g.strokeStyle='#ccc'; g.lineWidth=1; g.strokeRect(lx,ly,lw,lh); regs.forEach((r,j)=>{ g.beginPath(); g.arc(lx+26,ly+30+j*38,10,0,7); g.fillStyle=r.c; g.fill(); g.fillStyle='#333'; g.fillText(r.k,lx+46,ly+31+j*38); }); }
   g.strokeStyle='#ccc'; g.lineWidth=2; g.strokeRect(M,top,mw,mh);
-  return cv;
+  // 供外部判断哪里太挤：返回每个点的像素位置与是否被推开/没有名字
+  return {cv, pts:pts.map(p=>({i:p.i,ox:p.ox,oy:p.oy,moved:Math.hypot(p.x-p.ox,p.y-p.oy)>R*0.6})), noLabel:new Set(noLabel), R, span:[la1-la0,lo1-lo0]};
+}
+// 找出太挤的地方：圆点被推开或没放下名字的学校，按就近原则聚成几片
+function mpDenseClusters(res){
+  const bad=res.pts.filter(p=>res.noLabel.has(p.i)); // 只为放不下名字的地方做放大图
+  if(!bad.length) return [];
+  const thr=res.R*10, groups=[];
+  bad.forEach(p=>{ let g=groups.find(G=>G.some(q=>Math.hypot(q.ox-p.ox,q.oy-p.oy)<thr)); if(g) g.push(p); else groups.push([p]); });
+  // 合并相互靠近的组
+  let merged=true; while(merged){ merged=false; for(let a=0;a<groups.length&&!merged;a++)for(let b=a+1;b<groups.length;b++){ if(groups[a].some(p=>groups[b].some(q=>Math.hypot(q.ox-p.ox,q.oy-p.oy)<thr))){ groups[a]=groups[a].concat(groups[b]); groups.splice(b,1); merged=true; break; } } }
+  return groups.filter(G=>G.length>=2).map(G=>{
+    // 放大图里包含该范围内所有学校（不只是挤的那几所）
+    const b=mpBoundsOf(G.map(p=>[p.i.lat,p.i.lng]));
+    // 放大图至少占总图的 1/4 宽高，保留周边城市作参照，避免放得过大只剩几个点
+    const minA=res.span[0]*.25, minO=res.span[1]*.25;
+    let a0=b[0],a1=b[1],o0=b[2],o1=b[3];
+    const ca=(a0+a1)/2, co=(o0+o1)/2;
+    const ha=Math.max((a1-a0)*.65,minA/2), ho=Math.max((o1-o0)*.65,minO/2);
+    return [ca-ha,ca+ha,co-ho,co+ho];
+  }).sort((x,y)=>(y[1]-y[0])*(y[3]-y[2])-(x[1]-x[0])*(x[3]-x[2])).slice(0,8);
 }
 function mpDrawListCanvases(list,W,H){
   const pages=[], rowH=62, top=150, per=Math.floor((H-top-60)/rowH);
@@ -3182,7 +3226,23 @@ async function mpExportPdf(){
     list = mpNearRes ? list.slice().sort((a,b)=>mpNearRes[a.idx].sec-mpNearRes[b.idx].sec)
                      : list.slice().sort((a,b)=>(a.st+T(a.s,'学校名称(School Name）')).localeCompare(b.st+T(b.s,'学校名称(School Name）')));
     const W=2400,H=1697;
-    const pages=[mpDrawMapCanvas(list,W,H)].concat(mpDrawListCanvases(list,W,H));
+    list.forEach((i,n)=>i._n=n+1);
+    const pages=[];
+    // 逐层处理：总图里放不下名字的地方出“局部图”，局部图里仍太挤的再细分一层
+    const level=(opt,depth,prefix)=>{
+      const res=mpDrawMapCanvas(list,W,H,opt);
+      const cl=depth<2?mpDenseClusters(res):[];
+      if(!cl.length){ pages.push(res.cv); return; }
+      const insets=cl.map((b,j)=>({b,label:prefix?prefix+'-'+(j+1):String.fromCharCode(65+j)}));
+      pages.push(mpDrawMapCanvas(list,W,H,Object.assign({},opt,{insets})).cv);
+      insets.forEach(ins=>{
+        const [a0,a1,b0,b1]=ins.b;
+        const inside=(opt.sub||list).filter(i=>i.lat>=a0&&i.lat<=a1&&i.lng>=b0&&i.lng<=b1);
+        level({sub:inside,bounds:ins.b,minSpan:depth?.05:.12,title:'局部图 '+ins.label+' · '+inside.length+' 所',sub2:'放大显示较密集的区域，编号与总图、清单一致'},depth+1,ins.label);
+      });
+    };
+    level({},0,'');
+    pages.push(...mpDrawListCanvases(list,W,H));
     const doc=new jspdf.jsPDF({orientation:'landscape',unit:'mm',format:'a4',compress:true});
     pages.forEach((cv,i)=>{ if(i) doc.addPage(); doc.addImage(cv.toDataURL('image/jpeg',0.92),'JPEG',0,0,297,210); });
     const d=new Date(); const name=`学校地图_${list.length}所_${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}.pdf`;
